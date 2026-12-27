@@ -96,7 +96,7 @@ It ends with `OK:` and the two files `cfg80211.ko` and `8852bu.ko`. **If it does
 
 ## 3. Build the app and the adapter switch
 
-The app, with all its tests (this takes a while):
+The app, with all its tests (this takes a while). The first command is needed again after each restart of Docker; without it the second one ends with `exec format error`:
 
 ```sh
 docker run --privileged --rm tonistiigi/binfmt --install arm
