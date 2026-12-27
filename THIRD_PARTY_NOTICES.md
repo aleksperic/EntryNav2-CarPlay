@@ -51,6 +51,11 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 - **Copyright:** Copyright (c) 2017-2023 Loup Vaillant, Michael Savage, Fabio Scotoni
 - Redistribution and use in source and binary forms, with or without modification, are permitted provided that the above copyright notice and disclaimer are retained.
 
+### USB Wi-Fi adapter support (`usb-wifi/drivers/`, only in this fork)
+- **Sources:** <https://github.com/morrownr/rtl8852bu-20250826> (Realtek driver) and <https://git.ti.com/cgit/ti-linux-kernel/ti-linux-kernel/> (Linux 3.12.25)
+- **License:** GNU General Public License v2.0 (`GPL-2.0`)
+- **Scope:** a patch for four kernel files, a compatibility header and build scripts. Neither source nor any built driver is included.
+
 ### Roboto Condensed
 - **Source:** <https://github.com/googlefonts/roboto-classic>
 - **License:** SIL Open Font License 1.1 (<https://openfontlicense.org>)

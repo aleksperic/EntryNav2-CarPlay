@@ -23,3 +23,6 @@ Thumbs.db
 *.der
 id_ed25519*
 offline-mfi/
+
+# Rust build output
+usb-wifi/tools/usbswitch/target/
