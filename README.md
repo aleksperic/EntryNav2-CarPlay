@@ -1,3 +1,8 @@
+> [!NOTE]
+> **This is a fork of [oguzkarcan/EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-CarPlay), the project that brought Apple CarPlay to this head unit. All credit for CarPlay goes to Oğuz Karcan and the people named under [Acknowledgements](#acknowledgements).**
+>
+> This branch adds one experimental thing: **wireless CarPlay on head units without Wi-Fi, through a TP-Link USB adapter**. The guide is in **[usb-wifi/README.md](usb-wifi/README.md)**. For everything else, and for normal use, take the original project. The text below is its README.
+
 <div align="center">
 
 <img src="docs/images/carplay-live.jpg" alt="Apple CarPlay running natively on a BMW F20 EntryNav2 iDrive screen" width="90%">
