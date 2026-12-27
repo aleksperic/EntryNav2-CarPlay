@@ -465,6 +465,53 @@ TEST_CASE(parsesLogLevelKey) {
     removeTempDir(dir);
 }
 
+TEST_CASE(parsesWifiBackendKeys) {
+    const std::string dir = makeTempDir("safe_mode_wifi");
+    REQUIRE(!dir.empty());
+    const std::string conf = plat::joinPath(dir, "carplay.conf");
+    std::string err;
+
+    // Defaults: automatic backend, and no region of our own.
+    plat::DaemonFileConfig defaults;
+    CHECK_EQ(static_cast<int>(plat::kWifiApBackendAuto), static_cast<int>(defaults.wifi_backend));
+    CHECK_EQ(std::string("wlan1"), defaults.wifi_interface);
+    CHECK_EQ(6U, defaults.wifi_channel);
+    CHECK(defaults.wifi_country.empty());
+    CHECK(!defaults.wifi_dhcp);
+    CHECK(!defaults.bt_music_return);
+    CHECK(!defaults.bt_dial);
+    CHECK(!defaults.bt_dial_takeover);
+
+    const std::string good =
+        "wifi_backend=hostapd\nwifi_interface=wlan0\nwifi_channel=36\nwifi_country=\nwifi_dhcp=1\nbt_music_return=1\nbt_dial=1\nbt_dial_takeover=1\n";
+    REQUIRE(plat::writeFileAtomic(conf, reinterpret_cast<const uint8_t*>(good.data()), good.size()));
+    plat::DaemonFileConfig f;
+    REQUIRE(plat::loadDaemonConfigFile(conf, f, err));
+    plat::CarPlayDaemonConfig d;
+    plat::applyDaemonFileConfig(f, d);
+    const plat::WifiApConfig& ap = d.connectivity_config.wifi_ap_config;
+    CHECK_EQ(static_cast<int>(plat::kWifiApBackendHostapd), static_cast<int>(ap.backend));
+    CHECK_EQ(std::string("wlan0"), ap.interface_name);
+    CHECK_EQ(36, static_cast<int>(ap.channel));
+    CHECK(ap.country_code.empty());
+    CHECK(ap.enable_udhcpd);
+    CHECK(d.connectivity_config.alps_config.music_return);
+    CHECK(d.connectivity_config.alps_config.dial_phone);
+    CHECK(d.connectivity_config.alps_config.dial_takeover);
+    CHECK(plat::validateWifiApConfig(ap, &err));
+
+    const char* const bad[] = {"wifi_backend=usb\n", "wifi_interface=\n", "wifi_interface=a/b\n",
+                               "wifi_channel=0\n",   "wifi_channel=15\n", "wifi_channel=300\n",
+                               "wifi_dhcp=on2\n", "bt_music_return=x\n", "bt_dial=maybe\n",    "bt_dial_takeover=2x\n",
+                               "wifi_country=rs\n",  "wifi_country=SRB\n"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        REQUIRE(plat::writeFileAtomic(conf, reinterpret_cast<const uint8_t*>(bad[i]), strlen(bad[i])));
+        plat::DaemonFileConfig b;
+        CHECK(!plat::loadDaemonConfigFile(conf, b, err));
+    }
+    removeTempDir(dir);
+}
+
 TEST_CASE(audioOutputDefaultsToBluetoothAndCarplayIsOptIn) {
     const std::string dir = makeTempDir("safe_mode_audio_default");
     const std::string conf = plat::joinPath(dir, "carplay.conf");

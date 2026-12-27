@@ -711,6 +711,9 @@ void Session::reset(bool send_rst) {
     wireless_status_ = WirelessControlStatus();
     link_.reset(send_rst);
     setState(kSessionIdle);
+    // An idle session is not ticked: the next connection must not count from this one's last tick.
+    has_time_ = false;
+    has_state_time_ = false;
 }
 
 bool Session::feed(const uint8_t* data, size_t len) {

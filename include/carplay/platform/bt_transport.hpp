@@ -64,6 +64,11 @@ public:
     virtual bool isConnected() const = 0;
     virtual const BtAddr& peerAddress() const = 0;
 
+    /// Stops and resumes calls to the phone (`bt_dial`); see `AlpsSppManager::setCallsPaused`.
+    virtual void setCallsPaused(bool /*paused*/, bool /*fresh_calls*/) {}
+    /// The phone's Bluetooth went away in the middle of a session: call it once it is back in the car.
+    virtual void callWhenPhoneReturns() {}
+
     /// Read-only probe of ALPS BMW Apps slot 0 (`kAlpsBmwAppsSlot`) for WL18xx coex logging.
     virtual bool readBmwAppsSlot(AppsSlot& /*out*/) { return false; }
 };
@@ -106,6 +111,10 @@ public:
     virtual bool isConnected() const { return manager_.isConnected(); }
     virtual const BtAddr& peerAddress() const { return manager_.peerAddress(); }
     virtual bool readBmwAppsSlot(AppsSlot& out);
+    virtual void setCallsPaused(bool paused, bool fresh_calls) {
+        manager_.setCallsPaused(paused, fresh_calls);
+    }
+    virtual void callWhenPhoneReturns() { manager_.callWhenPhoneReturns(); }
 
     const AlpsSppManager& manager() const { return manager_; }
 

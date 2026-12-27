@@ -560,6 +560,13 @@ public:
 
 }  // namespace
 
+static std::string g_ipv4_set;
+static bool fakeIpv4Setter(const std::string& ifname, const std::string& address,
+                           const std::string& mask, std::string* /*error_out*/) {
+    g_ipv4_set = ifname + " " + address + " " + mask;
+    return true;
+}
+
 TEST_CASE(configValidationAndBandChannels) {
     plat::WifiApConfig cfg;
     std::string err;
@@ -749,6 +756,14 @@ TEST_CASE(hostapdAndUdhcpdConfigGoldenStrings) {
         "rsn_pairwise=CCMP\n"
         "wpa_passphrase=TestPassphrase99\n";
     CHECK_EQ(expected_24g, conf);
+
+    // Empty country: hostapd is told nothing about the region, so it keeps the car's.
+    cfg.country_code.clear();
+    REQUIRE(plat::validateWifiApConfig(cfg, &err));
+    REQUIRE(plat::generateHostapdConfig(cfg, creds, conf, &err));
+    CHECK(conf.find("country_code") == std::string::npos);
+    CHECK(conf.find("ieee80211d") == std::string::npos);
+    CHECK(conf.find("hw_mode=g\n") != std::string::npos);
 
     // udhcpd golden string (no gateway / no DNS).
     std::string uconf;
@@ -967,6 +982,7 @@ TEST_CASE(wifiApStateMachineStartConnectCrashRestartStop) {
 
     ap.setHostapdProcessForTest(&fake_hostapd);
     ap.setUdhcpdProcessForTest(&fake_udhcpd);
+    ap.setIpv4SetterForTest(&fakeIpv4Setter);
     ap.setHostapdCtrlForTest(&fake_ctrl);
     ap.setListener(&listener);
 
@@ -1018,6 +1034,7 @@ TEST_CASE(wifiApStateMachineStartConnectCrashRestartStop) {
     CHECK_EQ(plat::kWifiApRunning, ap.state());
     CHECK_EQ(1, listener.started_count);
     CHECK_EQ(1, fake_udhcpd.start_count_);
+    CHECK_EQ(std::string("wlan1 192.168.50.1 255.255.255.0"), g_ipv4_set);
     CHECK(ap.credentials().has_bssid);
     CHECK_EQ(ap.credentials().ssid, listener.last_creds.ssid);
     const std::string initial_ssid = ap.credentials().ssid;

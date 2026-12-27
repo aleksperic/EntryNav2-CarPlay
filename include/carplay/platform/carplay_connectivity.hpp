@@ -575,6 +575,9 @@ private:
     ConnectivityState state_;
     ActiveTransportMode active_mode_;
     int64_t state_entered_ms_;
+    BtAddr wireless_peer_;  // the phone of the current wireless session
+    bool keep_bt_link_;     // teardown for a restart over a Bluetooth link that has just come back
+    bool session_ran_;  // since the last wait: then the phone may be called again at once
     uint32_t iap2_tick_timer_;
     uint32_t wired_retry_timer_;
 

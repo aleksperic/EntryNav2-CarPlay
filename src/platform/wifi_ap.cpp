@@ -2,6 +2,16 @@
 
 #include <string.h>
 
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <errno.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include <sstream>
 
 #include "carplay/platform/file_util.hpp"
@@ -131,6 +141,50 @@ std::string formatMacBytes(const uint8_t mac[6]) {
     return std::string(buf);
 }
 
+/// Gives the hotspot interface an IPv4 address unless it already has one.
+bool ensureInterfaceIpv4(const std::string& ifname, const std::string& address,
+                         const std::string& mask, std::string* error_out) {
+#ifdef _WIN32
+    (void)ifname; (void)address; (void)mask;
+    setError(error_out, "not supported here");
+    return false;
+#else
+    const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        setError(error_out, std::string("socket: ") + strerror(errno));
+        return false;
+    }
+    struct ifreq req;
+    memset(&req, 0, sizeof(req));
+    strncpy(req.ifr_name, ifname.c_str(), IFNAMSIZ - 1);
+    bool ok = ::ioctl(fd, SIOCGIFADDR, &req) == 0;
+    if (!ok) {
+        const struct { unsigned long request; const std::string* text; } steps[2] = {
+            {SIOCSIFADDR, &address}, {SIOCSIFNETMASK, &mask}};
+        ok = true;
+        for (size_t i = 0; i < 2U && ok; ++i) {
+            struct sockaddr_in in;
+            memset(&in, 0, sizeof(in));
+            in.sin_family = AF_INET;
+            ok = inet_pton(AF_INET, steps[i].text->c_str(), &in.sin_addr) == 1;
+            if (!ok) {
+                setError(error_out, "invalid address " + *steps[i].text);
+                break;
+            }
+            memset(&req, 0, sizeof(req));
+            strncpy(req.ifr_name, ifname.c_str(), IFNAMSIZ - 1);
+            memcpy(&req.ifr_addr, &in, sizeof(in));
+            ok = ::ioctl(fd, steps[i].request, &req) == 0;
+            if (!ok) {
+                setError(error_out, strerror(errno));
+            }
+        }
+    }
+    ::close(fd);
+    return ok;
+#endif
+}
+
 }  // namespace
 
 const char* wifiApBackendName(WifiApBackend backend) {
@@ -166,6 +220,7 @@ WifiApConfig::WifiApConfig()
       dhcp_start_ipv4("192.168.50.10"),
       dhcp_end_ipv4("192.168.50.50"),
       dhcp_subnet_mask("255.255.255.0"),
+      ap_ipv4("192.168.50.1"),
       dhcp_lease_sec(86400U),
       ctrl_poll_interval_ms(50),
       ctrl_wait_timeout_ms(5000),
@@ -320,8 +375,8 @@ bool validateWifiApConfig(const WifiApConfig& cfg, std::string* error_out) {
         setError(error_out, "invalid ctrl_interface_group");
         return false;
     }
-    if (!isValidCountryCode(cfg.country_code)) {
-        setError(error_out, "country_code must be 2 uppercase ASCII letters");
+    if (!cfg.country_code.empty() && !isValidCountryCode(cfg.country_code)) {
+        setError(error_out, "country_code must be empty or 2 uppercase ASCII letters");
         return false;
     }
     char hw_mode = '\0';
@@ -373,7 +428,7 @@ bool validateWifiApConfig(const WifiApConfig& cfg, std::string* error_out) {
             return false;
         }
         if (!isValidIpv4Literal(cfg.dhcp_start_ipv4) || !isValidIpv4Literal(cfg.dhcp_end_ipv4) ||
-            !isValidIpv4Literal(cfg.dhcp_subnet_mask)) {
+            !isValidIpv4Literal(cfg.dhcp_subnet_mask) || !isValidIpv4Literal(cfg.ap_ipv4)) {
             setError(error_out, "invalid IPv4 address in udhcpd configuration");
             return false;
         }
@@ -476,9 +531,12 @@ bool generateHostapdConfig(const WifiApConfig& cfg,
     if (!cfg.ctrl_interface_group.empty()) {
         oss << "ctrl_interface_group=" << cfg.ctrl_interface_group << "\n";
     }
-    oss << "country_code=" << cfg.country_code << "\n"
-        << "ieee80211d=1\n"
-        << "hw_mode=" << hw_mode << "\n"
+    // Empty country: hostapd must not change the regulatory region the car has set.
+    if (!cfg.country_code.empty()) {
+        oss << "country_code=" << cfg.country_code << "\n"
+            << "ieee80211d=1\n";
+    }
+    oss << "hw_mode=" << hw_mode << "\n"
         << "channel=" << static_cast<unsigned int>(creds.channel) << "\n";
     if (cfg.ieee80211n) {
         oss << "ieee80211n=1\n"
@@ -576,6 +634,7 @@ WifiAp::WifiAp(Reactor& reactor, pairing::RandomSource& rng)
       default_wlan_ctrl_(reactor),
       hostapd_proc_override_(NULL),
       udhcpd_proc_override_(NULL),
+      ipv4_setter_(&ensureInterfaceIpv4),
       ctrl_override_(NULL),
       wlan_ctrl_override_(NULL),
       ap_reader_override_(NULL),
@@ -794,6 +853,15 @@ bool WifiAp::spawnHostapd(std::string* error_out) {
 bool WifiAp::spawnUdhcpd(std::string* error_out) {
     if (!config_.enable_udhcpd) {
         return true;
+    }
+    // Without this address udhcpd has nothing to answer from. A failure is no reason to give up:
+    // CarPlay itself runs over IPv6.
+    std::string ip_err;
+    if (ipv4_setter_(config_.interface_name, config_.ap_ipv4, config_.dhcp_subnet_mask, &ip_err)) {
+        CARPLAY_LOG_INFO(kTag, "address server for the phone on %s", config_.interface_name.c_str());
+    } else {
+        CARPLAY_LOG_WARN(kTag, "no IPv4 address on %s: %s", config_.interface_name.c_str(),
+                         ip_err.c_str());
     }
     std::vector<std::string> args;
     args.push_back("-f");

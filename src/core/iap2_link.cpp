@@ -363,6 +363,7 @@ void Link::reset(bool send_rst) {
     rx_buffer_.clear();
     negotiated_syn_ = config_.local_syn;
     setState(kLinkIdle);
+    has_time_ = false;  // see Session::reset
 }
 
 size_t Link::maxPayloadBytes() const {

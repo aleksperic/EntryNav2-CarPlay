@@ -283,6 +283,8 @@ CarPlayConnectivity::CarPlayConnectivity(Reactor& reactor, pairing::RandomSource
       state_(kConnStopped),
       active_mode_(kActiveNone),
       state_entered_ms_(0),
+      keep_bt_link_(false),
+      session_ran_(false),
       iap2_tick_timer_(Reactor::kNoTimer),
       wired_retry_timer_(Reactor::kNoTimer),
       started_(false),
@@ -402,6 +404,16 @@ void CarPlayConnectivity::setState(ConnectivityState next, const char* reason) {
     const ConnectivityState prev = state_;
     state_ = next;
     state_entered_ms_ = reactor_.now() / 1000000LL;
+    if (next == kConnActiveSession) {
+        session_ran_ = true;
+    }
+    if (bt_transport_ != NULL) {
+        const bool waiting = next == kConnWaiting;
+        bt_transport_->setCallsPaused(!waiting, waiting && session_ran_);
+        if (waiting) {
+            session_ran_ = false;
+        }
+    }
     CARPLAY_LOG_INFO(kTag, "state %s -> %s (mode=%s%s%s)",
                      connectivityStateName(prev),
                      connectivityStateName(next),
@@ -1141,6 +1153,18 @@ void CarPlayConnectivity::handleBtConnected(const BtAddr& peer) {
     if (!started_ || stopping_) {
         return;
     }
+    // The phone was out of Bluetooth range for a while and is back: start CarPlay anew. Seen in a
+    // car: without this the music stays silent and the phone leaves the Wi-Fi a minute later.
+    if (active_mode_ == kActiveWireless && state_ == kConnActiveSession &&
+        wireless_iap2_session_ != NULL && wireless_iap2_session_->state() == iap2::kSessionIdle &&
+        peer.toString() == wireless_peer_.toString()) {
+        keep_bt_link_ = true;
+        teardownWirelessSession("the phone's Bluetooth is back; starting CarPlay again", false);
+        keep_bt_link_ = false;
+        if (!started_ || stopping_) {
+            return;
+        }
+    }
     if (active_mode_ != kActiveNone || state_ != kConnWaiting) {
         ++rejected_concurrent_attempts_;
         CARPLAY_LOG_WARN(kTag, "rejecting BT peer %s: busy in state %s (%s)",
@@ -1162,6 +1186,7 @@ void CarPlayConnectivity::handleBtConnected(const BtAddr& peer) {
     }
     bt_adapter_.setSession(wireless_iap2_session_);
     active_mode_ = kActiveWireless;
+    wireless_peer_ = peer;
     if (server_ != NULL) {
         server_->setWifiVideoQos(true);
     }
@@ -1184,6 +1209,9 @@ void CarPlayConnectivity::handleBtDisconnected(const std::string& reason) {
         CARPLAY_LOG_INFO(kTag,
                          "BT RFCOMM disconnected after Wi-Fi handoff (%s); keeping AP/AirPlay alive",
                          reason.c_str());
+        if (state_ == kConnActiveSession && bt_transport_ != NULL) {
+            bt_transport_->callWhenPhoneReturns();
+        }
     }
 }
 
@@ -1533,7 +1561,7 @@ void CarPlayConnectivity::teardownWirelessSession(const std::string& reason, boo
         const bool send_rst = bt_transport_ != NULL && bt_transport_->isConnected();
         wireless_iap2_session_->reset(send_rst);
     }
-    if (bt_transport_ != NULL && bt_transport_->isConnected()) {
+    if (bt_transport_ != NULL && bt_transport_->isConnected() && !keep_bt_link_) {
         bt_transport_->disconnect(reason);
     }
 

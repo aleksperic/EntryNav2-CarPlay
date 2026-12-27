@@ -96,6 +96,7 @@ struct WifiApConfig {
     std::string dhcp_start_ipv4;
     std::string dhcp_end_ipv4;
     std::string dhcp_subnet_mask;
+    std::string ap_ipv4;            // our own address, set with enable_udhcpd when there is none
     uint32_t dhcp_lease_sec;
 
     /// Supervision & Reactor timings.
@@ -223,6 +224,9 @@ public:
     /// stopping). Non-NULL calls while active are ignored.
     void setHostapdProcessForTest(IChildProcess* proc);
     void setUdhcpdProcessForTest(IChildProcess* proc);
+    typedef bool (*Ipv4Setter)(const std::string& ifname, const std::string& address,
+                               const std::string& mask, std::string* error_out);
+    void setIpv4SetterForTest(Ipv4Setter setter) { ipv4_setter_ = setter; }
     void setHostapdCtrlForTest(IHostapdCtrl* ctrl);
     void setWlanControllerForTest(IWlanController* wlan);
     void setAccessPointReaderForTest(IAccessPointReader* reader);
@@ -305,6 +309,7 @@ private:
     EvoAccessPointReader default_ap_reader_;
     IChildProcess* hostapd_proc_override_;
     IChildProcess* udhcpd_proc_override_;
+    Ipv4Setter ipv4_setter_;
     IHostapdCtrl* ctrl_override_;
     IWlanController* wlan_ctrl_override_;
     IAccessPointReader* ap_reader_override_;

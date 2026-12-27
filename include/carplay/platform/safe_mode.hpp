@@ -18,6 +18,7 @@
 #include "carplay/platform/ddp_handoff.hpp"
 #include "carplay/platform/service_contract.hpp"
 #include "carplay/platform/usb_own_isolate.hpp"
+#include "carplay/platform/wifi_ap.hpp"
 
 namespace carplay {
 namespace platform {
@@ -39,6 +40,14 @@ struct DaemonFileConfig {
     bool wired_firewall_ipv4;         // `wired_firewall_ipv4` (default 0): also iptables
     bool wireless_firewall;           // `wireless_firewall` (default 1, alpha.9; only when wireless=1)
     bool wireless_firewall_ipv4;      // `wireless_firewall_ipv4` (default 1, alpha.9)
+    WifiApBackend wifi_backend;       // `wifi_backend` auto|native|hostapd (default auto)
+    std::string wifi_interface;       // `wifi_interface` (default wlan1): hostapd backend only
+    uint32_t wifi_channel;            // `wifi_channel` (default 6): hostapd backend only
+    std::string wifi_country;         // `wifi_country` (default empty = keep the car's region)
+    bool wifi_dhcp;                   // `wifi_dhcp` (default 0): address server on our hotspot
+    bool bt_music_return;             // `bt_music_return` (default 0): sound again after coming back
+    bool bt_dial;                     // `bt_dial` (default 0, unproven): call the phone for CarPlay
+    bool bt_dial_takeover;            // `bt_dial_takeover` (default 0): drop BMW Apps' link first
     std::string wired_firewall_ip6tables;  // `wired_firewall_ip6tables` absolute path override
     bool wired_ncm_class_requests;    // `wired_ncm_class_requests` (default 1, visit 9)
     bool wired_ncm_device_mac;        // `wired_ncm_device_mac` (default 1, visit 9)
@@ -104,6 +113,14 @@ struct DaemonFileConfig {
           wired_firewall_ipv4(false),
           wireless_firewall(true),
           wireless_firewall_ipv4(true),
+          wifi_backend(kWifiApBackendAuto),
+          wifi_interface("wlan1"),
+          wifi_channel(6U),
+          wifi_country(),
+          wifi_dhcp(false),
+          bt_music_return(false),
+          bt_dial(false),
+          bt_dial_takeover(false),
           wired_firewall_ip6tables(),
           wired_ncm_class_requests(true),
           wired_ncm_device_mac(true),

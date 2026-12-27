@@ -440,6 +440,69 @@ bool loadDaemonConfigFile(const std::string& path,
                 return false;
             }
             out.kombi_nav = b;
+        } else if (key == "wifi_backend") {
+            if (val == "auto") {
+                out.wifi_backend = kWifiApBackendAuto;
+            } else if (val == "native") {
+                out.wifi_backend = kWifiApBackendNative;
+            } else if (val == "hostapd") {
+                out.wifi_backend = kWifiApBackendHostapd;
+            } else {
+                error_out = path + ": invalid wifi_backend (auto|native|hostapd)";
+                return false;
+            }
+        } else if (key == "wifi_interface") {
+            bool ok = !val.empty() && val.size() <= 15U && val != "." && val != "..";
+            for (size_t i = 0; ok && i < val.size(); ++i) {
+                const char c = val[i];
+                ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                     (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+            }
+            if (!ok) {
+                error_out = path + ": invalid wifi_interface";
+                return false;
+            }
+            out.wifi_interface = val;
+        } else if (key == "wifi_channel") {
+            if (!parseUintRange(val, 1UL, 165UL, u) ||
+                (!isValid24GHzChannel(static_cast<uint8_t>(u)) &&
+                 !isValid5GHzChannel(static_cast<uint8_t>(u)))) {
+                error_out = path + ": invalid wifi_channel";
+                return false;
+            }
+            out.wifi_channel = static_cast<uint32_t>(u);
+        } else if (key == "wifi_country") {
+            // Empty: never touch the regulatory region the car has set.
+            if (!val.empty() && !(val.size() == 2U && val[0] >= 'A' && val[0] <= 'Z' &&
+                                  val[1] >= 'A' && val[1] <= 'Z')) {
+                error_out = path + ": invalid wifi_country (two capital letters or empty)";
+                return false;
+            }
+            out.wifi_country = val;
+        } else if (key == "wifi_dhcp") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for wifi_dhcp";
+                return false;
+            }
+            out.wifi_dhcp = b;
+        } else if (key == "bt_music_return") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for bt_music_return";
+                return false;
+            }
+            out.bt_music_return = b;
+        } else if (key == "bt_dial") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for bt_dial";
+                return false;
+            }
+            out.bt_dial = b;
+        } else if (key == "bt_dial_takeover") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for bt_dial_takeover";
+                return false;
+            }
+            out.bt_dial_takeover = b;
         } else if (key == "wireless_frame_pacing_ms") {
             if (!parseUintRange(val, 0UL, 50UL, u)) {
                 error_out = path + ": invalid wireless_frame_pacing_ms (0..50)";
@@ -527,6 +590,15 @@ void applyDaemonFileConfig(const DaemonFileConfig& file_cfg, CarPlayDaemonConfig
         file_cfg.wired_firewall_ip6tables;
     daemon_cfg.connectivity_config.wireless_firewall_config.enabled = file_cfg.wireless_firewall;
     daemon_cfg.connectivity_config.wireless_firewall_config.ipv4 = file_cfg.wireless_firewall_ipv4;
+    daemon_cfg.connectivity_config.alps_config.dial_phone = file_cfg.bt_dial;
+    daemon_cfg.connectivity_config.alps_config.dial_takeover = file_cfg.bt_dial_takeover;
+    daemon_cfg.connectivity_config.alps_config.music_return = file_cfg.bt_music_return;
+    daemon_cfg.connectivity_config.wifi_ap_config.backend = file_cfg.wifi_backend;
+    daemon_cfg.connectivity_config.wifi_ap_config.interface_name = file_cfg.wifi_interface;
+    daemon_cfg.connectivity_config.wifi_ap_config.channel =
+        static_cast<uint8_t>(file_cfg.wifi_channel);
+    daemon_cfg.connectivity_config.wifi_ap_config.country_code = file_cfg.wifi_country;
+    daemon_cfg.connectivity_config.wifi_ap_config.enable_udhcpd = file_cfg.wifi_dhcp;
     daemon_cfg.connectivity_config.wireless_firewall_config.ip6tables_path =
         file_cfg.wired_firewall_ip6tables;
     daemon_cfg.connectivity_config.usb_bridge_config.ncm_class_requests =

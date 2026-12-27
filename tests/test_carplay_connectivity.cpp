@@ -83,8 +83,17 @@ public:
           connected_(false),
           start_calls(0),
           stop_calls(0),
-          disconnect_calls(0) {}
+          disconnect_calls(0),
+          calls_paused(false),
+          fresh_calls(0),
+          return_calls(0) {}
 
+    virtual void callWhenPhoneReturns() { ++return_calls; }
+
+    virtual void setCallsPaused(bool paused, bool fresh) {
+        calls_paused = paused;
+        fresh_calls += fresh ? 1 : 0;
+    }
     virtual plat::BtBackendKind backendKind() const { return plat::kBtBackendAlpsSpp; }
     virtual const char* backendName() const { return "mock-bt"; }
     virtual bool start(std::string* /*error_out*/ = NULL) {
@@ -139,6 +148,9 @@ public:
     int start_calls;
     int stop_calls;
     int disconnect_calls;
+    bool calls_paused;
+    int fresh_calls;
+    int return_calls;
     Bytes tx;
 };
 
@@ -597,6 +609,9 @@ TEST_CASE(wirelessHandoffTimeoutTearsDownApAndReturnsToWaiting) {
     CHECK_EQ(plat::kWifiApStopped, conn.wifiAp().state());
     CHECK_EQ(1, mock_wlan.restore_calls);
     CHECK_EQ(1ULL, conn.failureTeardowns());
+    // CarPlay never ran: the calls go on, but are not counted anew.
+    CHECK(!mock_bt.calls_paused);
+    CHECK_EQ(0, mock_bt.fresh_calls);
 
     conn.stop();
     server.stop();
@@ -1803,10 +1818,85 @@ TEST_CASE(wiredUsbErrorsDoNotClobberActiveWirelessSession) {
     CHECK_EQ(plat::kActiveWireless, conn.activeTransport());
     CHECK_EQ(1U, conn.wiredRetryAttempts());
 
+    // The phone is not called into a running session, and at once after it.
+    CHECK(mock_bt.calls_paused);
+    CHECK_EQ(0, mock_bt.fresh_calls);
+    conn.onAirPlaySessionEnded();
+    CHECK_EQ(plat::kConnWaiting, conn.state());
+    CHECK(!mock_bt.calls_paused);
+    CHECK_EQ(1, mock_bt.fresh_calls);
+
     conn.stop();
     server.stop();
 }
 
+
+TEST_CASE(phoneBluetoothBackDuringWirelessSessionStartsCarPlayAnew) {
+    // The driver walks away with the phone and returns while the Wi-Fi session still stands.
+    g_fake_now_ns = 100000000000LL;
+    plat::Reactor reactor(&fakeClockNs);
+    REQUIRE(reactor.init());
+    plat::OsRandomSource rng;
+    pairing::Identity id;
+    REQUIRE(pairing::generateIdentity(rng, id));
+    pairing::InMemoryPairingStore store;
+    info::AirPlayConfig ap_cfg = info::bmwEntryNav2_800x480(false);
+    NoopSessionListener sl;
+    NoopMediaHandler mh;
+    plat::SessionServerConfig scfg;
+    scfg.control_port = 0U;
+    plat::SessionServer server(reactor, ap_cfg, id, store, rng, sl, mh, NULL, scfg);
+    REQUIRE(server.start(plat::Address::ipv4Loopback(0U)));
+
+    plat::CarPlayConnectivity conn(reactor, rng);
+    RecordingConnListener cl;
+    MockBtTransport mock_bt;
+    conn.setListener(&cl);
+    conn.setBtTransportForTest(&mock_bt);
+    plat::CarPlayConnectivityConfig ccfg;
+    ccfg.enable_wireless = true;
+    ccfg.iap2_tick_interval_ms = 20;
+    REQUIRE(conn.start(server, ap_cfg, id, ccfg));
+
+    plat::BtAddr peer;
+    plat::BtAddr other;
+    REQUIRE(plat::BtAddr::parse("AA:BB:CC:DD:EE:09", peer));
+    REQUIRE(plat::BtAddr::parse("AA:BB:CC:DD:EE:0A", other));
+    mock_bt.connectPeer(peer);
+    g_fake_now_ns += 50LL * 1000000LL;
+    reactor.runOnce(0);
+    conn.onAirPlaySessionStarted();
+    CHECK_EQ(plat::kConnActiveSession, conn.state());
+    CHECK_EQ(0, mock_bt.return_calls);
+
+    mock_bt.disconnect("out of range");
+    CHECK_EQ(plat::kConnActiveSession, conn.state());
+    CHECK_EQ(1, mock_bt.return_calls);
+    g_fake_now_ns += 100000LL * 1000000LL;
+    reactor.runOnce(0);
+
+    // Somebody else's phone does not end the session.
+    mock_bt.connectPeer(other);
+    CHECK_EQ(plat::kConnActiveSession, conn.state());
+    CHECK(!mock_bt.isConnected());
+
+    const int disconnects = mock_bt.disconnect_calls;
+    mock_bt.connectPeer(peer);
+    CHECK_EQ(plat::kConnWirelessIap2, conn.state());
+    CHECK_EQ(plat::kActiveWireless, conn.activeTransport());
+    CHECK(mock_bt.isConnected());
+    CHECK_EQ(disconnects, mock_bt.disconnect_calls);
+    CHECK(mock_bt.calls_paused);
+    // The new start has its own time limit: it is not over at the first tick.
+    for (int i = 0; i < 5; ++i) {
+        g_fake_now_ns += 25LL * 1000000LL;
+        reactor.runOnce(0);
+    }
+    CHECK_EQ(plat::kConnWirelessIap2, conn.state());
+
+    conn.stop();
+    server.stop();
+}
 
 TEST_CASE(wiredSessionOpensAndClosesScopedFirewallHole) {
     // Visit 7: ip6tables INPUT/OUTPUT policy DROP blocked carplay0. The hole opens when a wired
