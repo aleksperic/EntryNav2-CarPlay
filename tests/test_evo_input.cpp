@@ -1660,6 +1660,24 @@ TEST_CASE(testEvoInputBridgeE2eOverEncryptedEventChannel) {
     REQUIRE(phone.readEventCommands(2U, ptt_cmds, 2000));
     CHECK_EQ(2U, ptt_cmds.size());
 
+    // 7b. voice_key_idrive: a car whose own assistant answers a short press too keeps the key.
+    {
+        plat::EvoInputBridgeConfig idrive_cfg;
+        idrive_cfg.voice_to_idrive = true;
+        plat::EvoInputBridge idrive_bridge(reactor, server, idrive_cfg);
+        idrive_bridge.setOwned(true);
+        idrive_bridge.setClockForTest(&fakePttClock);
+        const uint64_t held_ms[2] = {200U, plat::EvoInputBridge::kPttLongPressMs};
+        for (int i = 0; i < 2; ++i) {
+            g_fake_ptt_ms = 7000U;
+            idrive_bridge.handleMflPtt(true);
+            g_fake_ptt_ms = 7000U + held_ms[i];
+            idrive_bridge.handleMflPtt(false);
+        }
+        CHECK_EQ(0U, idrive_bridge.siriRequestsSent());
+        g_fake_ptt_ms = 5200U;
+    }
+
     // 8. Controller tilts (#20): a flick is one nudge with a full kNudgeMs at the end of the axis,
     // a held tilt repeats until it is let go.
     hid::Zbe3Event left;

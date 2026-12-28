@@ -57,6 +57,7 @@ struct DaemonFileConfig {
     std::vector<std::string> audio_alt_pcm;   // `audio_alt_pcm` comma list (empty = built-in)
     bool vmost_audio_route;           // `vmost_audio_route` (default 1, alpha.9): OEM 0x315/0x31A
     uint32_t call_gain_db;            // `call_gain_db` (0..15, default 15): "Car speakers" calls only
+    bool voice_key_idrive;            // `voice_key_idrive` (default 0): the wheel's voice key never starts Siri
     bool echo_cancel;                 // `echo_cancel` (default 1): "Car speakers" calls only
     bool release_bt_music;            // `release_bt_music` (default 0): "Car speakers" sessions only (#47)
     bool ddp_lend_back;               // `ddp_lend_back` (default 0 until verified, visit 10)
@@ -130,6 +131,7 @@ struct DaemonFileConfig {
           audio_alt_pcm(),
           vmost_audio_route(true),
           call_gain_db(15U),
+          voice_key_idrive(false),
           echo_cancel(true),
           release_bt_music(false),
           ddp_lend_back(false),

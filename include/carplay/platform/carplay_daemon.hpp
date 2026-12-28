@@ -114,6 +114,8 @@ struct CarPlayDaemonConfig {
     /// screen steps the CarPlay surface aside and returns focus to iDrive (while BACK, MEDIA, NAV,
     /// COM stay in CarPlay and write `kAppKeyFile`).
     bool menu_exits_to_idrive;
+    /// `voice_key_idrive`: the wheel's voice key belongs to BMW's assistant alone.
+    bool voice_key_idrive;
 
     /// Test hook: start EvoTouch on a localhost UDP socket instead of AF_PACKET.
     bool use_test_touch_udp;
@@ -194,6 +196,7 @@ struct CarPlayDaemonConfig {
           display_height_mm(0),
           touch_enabled(true),
           menu_exits_to_idrive(true),
+          voice_key_idrive(false),
           use_test_touch_udp(false),
           test_touch_udp_port(0U),
           tick_interval_ms(100),

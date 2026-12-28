@@ -50,6 +50,7 @@
 #endif
 
 #include <memory>
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <utility>
@@ -3914,6 +3915,44 @@ TEST_CASE(holdMachineRapidTiltLeftAndAppKeyRecovery) {
         }
     }
     CHECK(saw_menu_route);
+}
+
+// Car log of 2026-12-28: asked for the phone's music, iDrive raises its Bluetooth player page (1013).
+// The mark written with that request brings CarPlay back; without it CarPlay steps aside.
+TEST_CASE(holdMachineReturnsFromThePlayerPageAfterOurMusicRequest) {
+    enum Case { kNoMark, kMarkFirst, kPageFirst, kOldMark, kCases };
+    for (int c = 0; c < kCases; ++c) {
+        MockHoldIo io;
+        plat::HoldMachine hm(io);
+        io.service = plat::ServiceState("connected", 4242, 1);
+        hm.showAndHold("test", 10);
+        hm.carPlayVisible(true, 10);
+        hm.carPlayFocus(true);
+        hm.poll(io.service, 10);
+        io.clearOutputs();
+
+        io.has_app_key = c == kMarkFirst || c == kOldMark;
+        io.app_key_age = c == kOldMark ? 3L : 0L;
+        hm.screenChanged(1013);
+        hm.carPlayFocus(false);
+        hm.carPlayVisible(false, 14);
+        if (c == kPageFirst) {
+            hm.poll(io.service, 14);
+            io.has_app_key = true;
+        }
+        hm.poll(io.service, 15);
+        const bool back = c == kMarkFirst || c == kPageFirst;
+        if (back) {
+            REQUIRE(!io.events.empty());
+            CHECK_EQ(plat::rhmi::kEvHoldCarPlay, io.events[0]);
+            hm.screenChanged(50010);
+            hm.carPlayVisible(true, 15);
+            hm.carPlayFocus(true);
+        }
+        for (long t = 16; t < 25; ++t) hm.poll(io.service, t);
+        CHECK_EQ(back ? 0 : 1, static_cast<int>(std::count(io.sent.begin(), io.sent.end(), "hide")));
+        CHECK_EQ(back, hm.holding());
+    }
 }
 
 #if !defined(_WIN32) && defined(__linux__)

@@ -481,9 +481,11 @@ TEST_CASE(parsesWifiBackendKeys) {
     CHECK(!defaults.bt_music_return);
     CHECK(!defaults.bt_dial);
     CHECK(!defaults.bt_dial_takeover);
+    CHECK(!defaults.voice_key_idrive);
+    CHECK(!plat::CarPlayDaemonConfig().voice_key_idrive);
 
     const std::string good =
-        "wifi_backend=hostapd\nwifi_interface=wlan0\nwifi_channel=36\nwifi_country=\nwifi_dhcp=1\nbt_music_return=1\nbt_dial=1\nbt_dial_takeover=1\n";
+        "wifi_backend=hostapd\nwifi_interface=wlan0\nwifi_channel=36\nwifi_country=\nwifi_dhcp=1\nbt_music_return=1\nbt_dial=1\nbt_dial_takeover=1\nvoice_key_idrive=1\n";
     REQUIRE(plat::writeFileAtomic(conf, reinterpret_cast<const uint8_t*>(good.data()), good.size()));
     plat::DaemonFileConfig f;
     REQUIRE(plat::loadDaemonConfigFile(conf, f, err));
@@ -497,12 +499,13 @@ TEST_CASE(parsesWifiBackendKeys) {
     CHECK(ap.enable_udhcpd);
     CHECK(d.connectivity_config.alps_config.music_return);
     CHECK(d.connectivity_config.alps_config.dial_phone);
+    CHECK(d.voice_key_idrive);
     CHECK(d.connectivity_config.alps_config.dial_takeover);
     CHECK(plat::validateWifiApConfig(ap, &err));
 
     const char* const bad[] = {"wifi_backend=usb\n", "wifi_interface=\n", "wifi_interface=a/b\n",
                                "wifi_channel=0\n",   "wifi_channel=15\n", "wifi_channel=300\n",
-                               "wifi_dhcp=on2\n", "bt_music_return=x\n", "bt_dial=maybe\n",    "bt_dial_takeover=2x\n",
+                               "wifi_dhcp=on2\n", "bt_music_return=x\n", "bt_dial=maybe\n",    "bt_dial_takeover=2x\n", "voice_key_idrive=y2\n",
                                "wifi_country=rs\n",  "wifi_country=SRB\n"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
         REQUIRE(plat::writeFileAtomic(conf, reinterpret_cast<const uint8_t*>(bad[i]), strlen(bad[i])));

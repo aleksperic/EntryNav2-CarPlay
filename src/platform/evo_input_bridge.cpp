@@ -742,6 +742,10 @@ void EvoInputBridge::handleMflPtt(bool pressed) {
         logKey("wheel VOICE", "dropped: long press, left to iDrive");
         return;
     }
+    if (config_.voice_to_idrive) {
+        logKey("wheel VOICE", "dropped: left to iDrive (voice_key_idrive=1)");
+        return;
+    }
     const bool sent = server_.requestSiri();
     if (sent) {
         ++siri_requests_sent_;

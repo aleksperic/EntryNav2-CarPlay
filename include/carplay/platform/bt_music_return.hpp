@@ -9,6 +9,10 @@
 // phone in Media connects route 0xC7 again, and so does the same request from here (seen in a car,
 // 2026-12-27; the radio is 0x01).
 //
+// The same silence comes when the car has no source at all as CarPlay opens (seen in a car,
+// 2026-12-28: iDrive had dropped the phone's music while carplayd was stopped). Then the route is
+// asked for once; a source that is there, such as the radio, is left alone.
+//
 // libvmostclient keeps one connection per process, so a helper `carplayd --bt-music FD` watches the
 // car's connection table and makes the request.
 
@@ -18,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "carplay/platform/service_contract.hpp"
 #include "carplay/platform/vmost_client.hpp"
 
 namespace carplay {
@@ -33,12 +38,19 @@ public:
     static const int64_t kSettleMs = 8000;      // the phone is back for this long
     static const int64_t kRetryMs = 5000;
     static const unsigned kTries = 3U;
+    static const int64_t kOpenSettleMs = 8000;   // CarPlay's link is up for this long
+    static const int64_t kOpenQuietMs = 3000;    // and the car has had no source for this long
+    static const int64_t kOpenGiveUpMs = 30000;  // later it is no longer about the start
 
     BtMusicKeeper();
     void onLink(bool up, int64_t now_ms);
+    /// CarPlay's own Bluetooth link is up. Only the first one since the start counts.
+    void onCarPlay(int64_t now_ms);
     void onTable(const std::vector<uint16_t>& table, int64_t now_ms);
     /// True when the request is due now; counts it.
     bool takeRequest(int64_t now_ms);
+    /// The same for a car without any source as CarPlay opens; true at most once.
+    bool takeOpenRequest(int64_t now_ms);
     bool waiting() const { return lost_ && link_lost_; }
 
 private:
@@ -52,10 +64,19 @@ private:
     int64_t other_since_ms_;
     unsigned tries_;
     int64_t next_ms_;
+    int64_t open_since_ms_;   // -1 = CarPlay has not opened yet
+    int64_t quiet_since_ms_;  // -1 = the car has a source, or the table was not read yet
+    bool open_done_;
 };
 
-/// Serves `fd` until it closes. carplayd sends 'U' / 'D' (the phone's music link), gets log text.
-int btMusicHelperLoop(int fd, const VmostApi* api = NULL);
+/// Serves `fd` until it closes. carplayd sends 'U' / 'D' (the phone's music link) and 'C' (CarPlay's link
+/// is up), gets log text.
+///
+/// iDrive answers the request by opening its own Bluetooth player page over CarPlay (seen in a car,
+/// 2026-12-28: screen 1013). So `app_key_file` is written with it, as for a key that stays in
+/// CarPlay: the HMI plugin then returns to CarPlay, and only if CarPlay was on screen.
+int btMusicHelperLoop(int fd, const VmostApi* api = NULL,
+                      const char* app_key_file = contract::kAppKeyFile);
 /// `carplayd --bt-music FD`.
 int btMusicHelperMain(const char* fd_text);
 
@@ -66,7 +87,8 @@ public:
     ~BtMusicReturn();
     bool start();
     /// The phone's music link: 1 up, 0 down, -1 not known (nothing seen since the start).
-    void tick(int link);
+    /// `carplay`: CarPlay's own Bluetooth link is up.
+    void tick(int link, bool carplay);
     void stop();
 
 private:
@@ -75,6 +97,7 @@ private:
     int fd_;
     pid_t pid_;
     int told_;  // -1 = nothing yet
+    bool told_carplay_;
 };
 
 }  // namespace platform

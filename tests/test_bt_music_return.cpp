@@ -7,6 +7,7 @@
 #ifdef __linux__
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -74,6 +75,35 @@ TEST_CASE(musicIsAskedForAgainOnTheNextWalk) {
     }
 }
 
+// As recorded in the car on 2026-12-28: only 0x84 and 0x85 as CarPlay opened.
+TEST_CASE(musicIsAskedForOnceWhenCarPlayOpensWithoutASource) {
+    enum Case { kNoSource, kRadio, kMusicThere, kNoCarPlay, kVoiceFirst, kVoiceLong, kPhoneGone, kNoTable, kCases };
+    for (int c = 0; c < kCases; ++c) {
+        plat::BtMusicKeeper k;
+        int asked = 0;
+        int64_t at = -1;
+        for (int64_t s = 0; s < 120; ++s) {
+            const int64_t ms = 1000000 + s * 1000;
+            if (s >= 5 && c != kNoCarPlay) k.onCarPlay(ms);
+            if (s == 6 && c == kPhoneGone) k.onLink(false, ms);
+            uint16_t extra = 0U;
+            if (c == kRadio) extra = 0x01U;
+            if (c == kMusicThere && s < 60) extra = 0xC7U;
+            if (c == kVoiceFirst && s < 20) extra = 0x36U;
+            if (c == kVoiceLong && s < 50) extra = 0x36U;
+            k.onTable(c == kNoTable ? std::vector<uint16_t>() : table(extra), ms);
+            if (k.takeOpenRequest(ms)) {
+                ++asked;
+                at = s;
+            }
+            CHECK(!k.takeRequest(ms));
+        }
+        CHECK_EQ(c == kNoSource || c == kVoiceFirst ? 1 : 0, asked);
+        if (c == kNoSource) CHECK_EQ(static_cast<int64_t>(13), at);
+        if (c == kVoiceFirst) CHECK_EQ(static_cast<int64_t>(23), at);
+    }
+}
+
 #ifdef __linux__
 namespace {
 // The car's side: answers table reads and the request.
@@ -130,11 +160,15 @@ int carSend(void* v) {
 }
 plat::VmostApi g_api;
 int g_helper_fd = -1;
-void* helperThread(void*) { plat::btMusicHelperLoop(g_helper_fd, &g_api); return NULL; }
+char g_mark[64];
+bool marked() { return ::access(g_mark, F_OK) == 0; }
+void* helperThread(void*) { plat::btMusicHelperLoop(g_helper_fd, &g_api, g_mark); return NULL; }
 }  // namespace
 
 TEST_CASE(musicHelperAsksTheCarForThePhonesRoute) {
     pthread_mutex_init(&car.mu, NULL);
+    snprintf(g_mark, sizeof(g_mark), "/tmp/test-bt-music-mark-%d", static_cast<int>(::getpid()));
+    ::unlink(g_mark);
     REQUIRE(::pipe(car.p) == 0);
     ::fcntl(car.p[0], F_SETFL, O_NONBLOCK);
     car.music = true;
@@ -160,12 +194,47 @@ TEST_CASE(musicHelperAsksTheCarForThePhonesRoute) {
         music = car.music;
         pthread_mutex_unlock(&car.mu);
         if (i < 60) CHECK(!music);  // not before the phone has settled
+        if (i < 60) CHECK(!marked());
     }
     CHECK(music);
     ::close(sv[0]);
     pthread_join(t, NULL);
+    CHECK(marked());  // iDrive's player page must not stay over CarPlay
+    ::unlink(g_mark);
     REQUIRE(car.asked.size() == 4U);
     CHECK_EQ(0x00, static_cast<int>(car.asked[2]));
+    CHECK_EQ(0xC7, static_cast<int>(car.asked[3]));
+}
+
+TEST_CASE(musicHelperAsksWhenCarPlayOpensWithoutASource) {
+    ::close(car.p[0]);
+    ::close(car.p[1]);
+    REQUIRE(::pipe(car.p) == 0);
+    ::fcntl(car.p[0], F_SETFL, O_NONBLOCK);
+    car.music = false;
+    car.asked.clear();
+    car.out.clear();
+    int sv[2];
+    REQUIRE(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
+    g_helper_fd = sv[1];
+    pthread_t t;
+    REQUIRE(pthread_create(&t, NULL, &helperThread, NULL) == 0);
+    REQUIRE(::send(sv[0], "C", 1, 0) == 1);
+    bool music = false;
+    for (int i = 0; i < 140 && !music; ++i) {
+        ::usleep(100000);
+        pthread_mutex_lock(&car.mu);
+        music = car.music;
+        pthread_mutex_unlock(&car.mu);
+        if (i < 60) CHECK(!music);
+        if (i < 60) CHECK(!marked());
+    }
+    CHECK(music);
+    ::close(sv[0]);
+    pthread_join(t, NULL);
+    CHECK(marked());  // iDrive's player page must not stay over CarPlay
+    ::unlink(g_mark);
+    REQUIRE(car.asked.size() == 4U);
     CHECK_EQ(0xC7, static_cast<int>(car.asked[3]));
 }
 #endif

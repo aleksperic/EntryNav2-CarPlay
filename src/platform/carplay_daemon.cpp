@@ -546,6 +546,7 @@ bool CarPlayDaemon::start() {
         br_cfg.display_height = static_cast<int32_t>(display_height_);
         br_cfg.menu_to_carplay = !config_.menu_exits_to_idrive;
         br_cfg.phone_to_idrive = in_call_;
+        br_cfg.voice_to_idrive = config_.voice_key_idrive;
         input_bridge_ = new EvoInputBridge(reactor_, *server_, br_cfg, this);
         touch_.setDisplaySize(display_width_, display_height_);
         if (video_dst_x > 0U) {

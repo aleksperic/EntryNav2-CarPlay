@@ -2372,7 +2372,7 @@ void AlpsSppManager::handleAdvertTimer(uint32_t timer_id) {
         return;
     }
     if (timer_id == advert_timer_id_ && started_ && config_.music_return) {
-        music_return_.tick(link_->musicLink());
+        music_return_.tick(link_->musicLink(), link_->isLinkUp());
     }
     if (timer_id != advert_timer_id_ || !started_ || !borrowed_ || link_->isLinkUp()) {
         return;

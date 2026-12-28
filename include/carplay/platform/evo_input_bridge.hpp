@@ -37,6 +37,7 @@ struct EvoInputBridgeConfig {
     int32_t display_height;
     bool menu_to_carplay;
     bool phone_to_idrive;
+    bool voice_to_idrive;  // never start Siri from the wheel's voice key
     size_t max_queued_events;
 
     EvoInputBridgeConfig()
@@ -44,6 +45,7 @@ struct EvoInputBridgeConfig {
           display_height(480),
           menu_to_carplay(true),
           phone_to_idrive(false),
+          voice_to_idrive(false),
           max_queued_events(256U) {}
 };
 

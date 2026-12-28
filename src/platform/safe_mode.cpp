@@ -491,6 +491,12 @@ bool loadDaemonConfigFile(const std::string& path,
                 return false;
             }
             out.bt_music_return = b;
+        } else if (key == "voice_key_idrive") {
+            if (!parseBoolValue(val, b)) {
+                error_out = path + ": invalid boolean for voice_key_idrive";
+                return false;
+            }
+            out.voice_key_idrive = b;
         } else if (key == "bt_dial") {
             if (!parseBoolValue(val, b)) {
                 error_out = path + ": invalid boolean for bt_dial";
@@ -590,6 +596,7 @@ void applyDaemonFileConfig(const DaemonFileConfig& file_cfg, CarPlayDaemonConfig
         file_cfg.wired_firewall_ip6tables;
     daemon_cfg.connectivity_config.wireless_firewall_config.enabled = file_cfg.wireless_firewall;
     daemon_cfg.connectivity_config.wireless_firewall_config.ipv4 = file_cfg.wireless_firewall_ipv4;
+    daemon_cfg.voice_key_idrive = file_cfg.voice_key_idrive;
     daemon_cfg.connectivity_config.alps_config.dial_phone = file_cfg.bt_dial;
     daemon_cfg.connectivity_config.alps_config.dial_takeover = file_cfg.bt_dial_takeover;
     daemon_cfg.connectivity_config.alps_config.music_return = file_cfg.bt_music_return;
