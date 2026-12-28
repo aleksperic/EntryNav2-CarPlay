@@ -3,7 +3,7 @@
 For BMW and MINI cars with the **EntryNav2 (EntryEvo) head unit without Wi-Fi**. A TP-Link USB adapter supplies the Wi-Fi that wireless CarPlay needs.
 
 > [!WARNING]
-> **Experimental. Tested in one car.** You need root access to the head unit and you do this at your own risk. Set it up and test it only while parked. Nothing described here is installed permanently: a restart of the head unit removes it.
+> **Experimental. Tested in one car.** You need root access to the head unit and you do this at your own risk. Set it up and test it only while parked. Try it first ([step 4](#4-try-it-in-the-car)): a restart of the head unit removes that. Install it ([step 5](#5-install-it)) only after it worked.
 
 ## Credits
 
@@ -33,13 +33,16 @@ If your head unit has its own Wi-Fi, you do not need this. Use the original proj
 |---|---|
 | Wireless CarPlay over the adapter, 2.4 GHz | Works |
 | Staying connected | Works: 12 minutes without a drop, including picture |
-| Music over the car's Bluetooth | Works. If the car has no source selected when CarPlay opens, the app asks once for the iPhone's music; worked in both tests |
+| Music over the car's Bluetooth | Works. If the car has no source selected when CarPlay opens, the app asks for the iPhone's music as soon as its Bluetooth music link is up. Worked after both restarts tested with this version |
 | Calls | Work: car speakers, no echo reported, music comes back afterwards |
 | Siri | Hold the voice button on the wheel, or say "Siri". Siri answers, but BMW's voice screen covers CarPlay meanwhile. A short press is BMW's own assistant, see [settings](#what-was-changed-in-the-app) |
-| CarPlay returns after you walk away and come back | Worked in both tests of this version, 20 to 25 seconds after Bluetooth was back. An earlier version failed once while the car's Bluetooth was busy; the fix for that has only been tested on a computer |
-| Music returns after you come back | Worked, tested once. With the radio on, the radio stayed on, also tested once |
-| CarPlay opens by itself after **Start**, with the iPhone already connected to the car | Worked twice, 10 to 12 seconds after **Start**. Not tested yet right after the car was switched on |
-| Permanent installation | Not yet, on purpose |
+| CarPlay returns after you walk away and come back | Worked in all three tests, 20 to 25 seconds after Bluetooth was back |
+| Music returns after you come back | Worked in both tests. With the radio on, the radio stayed on, tested once |
+| CarPlay opens by itself after **Start**, with the iPhone already connected to the car | Works, 10 to 16 seconds after **Start** |
+| Start after a restart of the head unit | Works, but slowly: the picture came 75 seconds to 2 minutes after **Start**. Most of that is the car's Bluetooth, which connects the iPhone late and is busy at first |
+| *Start automatically* | Worked, tested once: picture 95 seconds after the head unit started, then the music by itself |
+| Permanent installation | Works in one car, see [step 5](#5-install-it) |
+| Without the adapter, or with the cable | The original app runs, as if this were not installed. Changing between cable and adapter needs no restart |
 | 5 GHz | The hotspot works, but not offered here, see [Limits](#limits) |
 
 ## What you need
@@ -137,13 +140,49 @@ Park, keep the ignition on, and plug in the adapter.
 
 Run `ssh root@169.254.1.0 'sh /tmp/wtest/stop.sh'` or restart the head unit. The installed app and its settings are then as before. For CarPlay by cable, turn *USB cable instead of wireless* on again.
 
+## 5. Install it
+
+Only after step 4 worked. This adds files next to EntryNav2-CarPlay and changes none of its own: `/opt/carplay/usbwifi/` and `/opt/carplay/carplay-supervisor`, which the menu starts instead of the app when it exists.
+
+1. Restart the head unit (`ssh root@169.254.1.0 'sync; systemctl reboot'`), so that the test from step 4 is gone. Leave CarPlay stopped and *Start automatically* off.
+2. Put the package together and copy it to the head unit:
+
+   ```sh
+   cp usb-wifi/car/install.sh usb-wifi/car/uninstall.sh usb-wifi/car/carplay-supervisor usb-wifi/car/wireless.conf build/usb-wifi/out/
+   cd build/usb-wifi/out
+   python3 -c 'import hashlib,sys
+   for f in sys.argv[1:]: print(hashlib.md5(open(f,"rb").read()).hexdigest() + "  " + f)' \
+     carplayd cfg80211.ko 8852bu.ko usbswitch.armv7 wireless.conf carplay-supervisor uninstall.sh > MD5SUMS
+   tar -cf - carplayd cfg80211.ko 8852bu.ko usbswitch.armv7 wireless.conf carplay-supervisor uninstall.sh install.sh MD5SUMS |
+     ssh root@169.254.1.0 'mkdir -p /tmp/usbwifi-pkg && tar -xf - -C /tmp/usbwifi-pkg'
+   cd ../../..
+   ```
+3. Install: `ssh root@169.254.1.0 'sh /tmp/usbwifi-pkg/install.sh'`. It must end with `INSTALLED`. A line that starts with `STOP:` says what is wrong; the installed app is then as before. The same command installs a newer build over an older one.
+4. Restart the head unit, select **Start Apple CarPlay** and wait up to two minutes.
+5. Turn *Start automatically* on only after that worked a few times.
+
+What happens at each start:
+
+| | |
+|---|---|
+| Adapter plugged in | Loads the driver and starts the wireless app, with your `carplay.conf` and the lines of `wireless.conf` on top |
+| No adapter, another kernel, or the driver fails | Starts the original app with your own settings |
+| *USB cable instead of wireless* is on | Starts the original app, for the cable |
+| The head unit went down while the driver was loading | Does not load it again. To try once more, delete `/var/local/data/CarPlay/usbwifi.loading` |
+
+The driver is loaded only when CarPlay starts. With *Start automatically* that is during the start of the car.
+
+### Uninstall
+
+Stop CarPlay in the menu, then `ssh root@169.254.1.0 'sh /opt/carplay/usbwifi/uninstall.sh'`. To switch it off without removing it, create the file `/var/local/data/CarPlay/usbwifi.disable`.
+
 ## If something goes wrong
 
 | What you see | What to do |
 |---|---|
 | `STOP: adapter not found` | Use a USB port that carries data. `cat /sys/bus/usb/devices/*/idVendor` should show `35bc` or `0bda` |
 | CarPlay does not open | Turn the iPhone's Bluetooth off for 15 seconds and on again. In `/tmp/entry-carplay-service.log`, `phone connected before the start: no` means the car did not have it connected for calls |
-| The song moves but there is no sound, or CarPlay turns see-through at the volume knob | The car has no source selected. Select the iPhone in **Media** |
+| The song moves but there is no sound, or CarPlay turns see-through at the volume knob | The car has no source. After a restart, wait until about 15 seconds after CarPlay opened. Otherwise select another source in **Media**, then the iPhone. With the cable the original app runs, which does not ask for the music |
 | Nothing after coming back to the car | Wait two minutes, then Bluetooth off and on. In `/tmp/entry-carplay-service.log`, `status=5` means the car's Bluetooth was busy |
 | Anything else | Restart the head unit |
 
@@ -151,14 +190,14 @@ Logs contain private data. Before you post one, remove what the [original README
 
 ## Limits
 
-- **Do not install the drivers in `/lib/modules` or load them at start.** A driver that fails at every start can leave you without a working screen.
+- **Do not install the drivers in `/lib/modules` or load them from a start-up file.** A driver that fails at every start can leave you without a working screen. The installer here does neither, and does not try again after a crash.
 - BMW ships its own `cfg80211` for its built-in Wi-Fi. It does not fit this driver. Never load both.
 - **5 GHz:** the car's Wi-Fi region must match the country you are in, and the power limits are not checked here. `start.sh` never changes the region and uses channel 6. Use only channels allowed where you are.
 - The app does not send the car's GPS position to the iPhone. Maps uses the phone's own GPS, so keep the phone where it can see the sky.
 
 ## What was changed in the app
 
-All of it is off unless `carplay.conf` turns it on; `start.sh` does that for the test. Details are in [docs/CONNECTIVITY.md](../docs/CONNECTIVITY.md).
+All of it is off unless `carplay.conf` turns it on; `start.sh` and the installed `wireless.conf` do that. Details are in [docs/CONNECTIVITY.md](../docs/CONNECTIVITY.md).
 
 | Setting | What it does |
 |---|---|
@@ -166,7 +205,7 @@ All of it is off unless `carplay.conf` turns it on; `start.sh` does that for the
 | `wifi_dhcp=1` | Gives the iPhone a network address. Without it, the iPhone left after about a minute |
 | `bt_dial=1` | The car calls the iPhone for CarPlay instead of only waiting |
 | `bt_dial_takeover=1` | Drops BMW's own app links first, which otherwise block CarPlay. The My BMW app loses its Bluetooth link meanwhile |
-| `bt_music_return=1` | Brings the iPhone's music back after you return, unless you chose something else. Also asks for it once when CarPlay opens and the car has no source at all |
+| `bt_music_return=1` | Brings the iPhone's music back after you return, unless you chose something else. Also asks for it when CarPlay opens and the car has no source at all, once the iPhone's music link is up |
 | `voice_key_idrive=1` | A short press of the voice button no longer starts Siri. In the car this was built in, BMW's assistant answered the same press, so both ran at once. Remove the line if yours leaves the short press alone |
 
 Tools for finding faults, all read-only: `tools/bt_state.sh` (why the car's Bluetooth is busy) and `tools/audio-listen` (the car's audio connections).

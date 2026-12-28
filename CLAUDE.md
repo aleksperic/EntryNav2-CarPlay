@@ -6,7 +6,7 @@ Fork of [oguzkarcan/EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-C
 
 - Ask before every step that changes something on the head unit. Reading is fine.
 - The car must be parked. Never ask anybody to operate a test version while driving.
-- Test from `/tmp/wtest` with `usb-wifi/car/start.sh` (bind mounts, gone after a restart). Never write to `/lib/modules`, `/opt` or start-up files, and never flash the unit, without a clear yes from the owner.
+- Test from `/tmp/wtest` with `usb-wifi/car/start.sh` (bind mounts, gone after a restart). `usb-wifi/car/install.sh` is the only way to install; run `usb-wifi/car/test.sh` after every change to it or to `carplay-supervisor`. Never write to `/lib/modules`, `/opt` or start-up files, and never flash the unit, without a clear yes from the owner.
 - Never load a kernel module that `usb-wifi/drivers/build.sh` did not report as `OK`, or together with BMW's own `cfg80211`.
 - Do not change the Wi-Fi region. 5 GHz is only for the country the car is in.
 - Never put passwords in commands or files. The owner logs in; reuse that connection (`ssh -o ControlMaster`).
@@ -35,6 +35,7 @@ Fork of [oguzkarcan/EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-C
 | Music after coming back, or without a source | `src/platform/bt_music_return.cpp` |
 | Settings | `src/platform/safe_mode.cpp`, described in `docs/CONNECTIVITY.md` |
 | Drivers | `usb-wifi/drivers/` |
+| Installation, choice of app at each start | `usb-wifi/car/install.sh`, `carplay-supervisor` |
 
 New behaviour is off by default and gets a setting.
 
@@ -48,19 +49,19 @@ Seen on software `202207190806`, kernel `3.12.25-FR21.0`. Other versions may dif
 - The car reports a phone only when it connects. One that is connected already is in the table `hfp` of `libevo_btappl.so`: two entries of 192 bytes, flag bit 2 at `0x9c`, address at `0xb0`.
 - An iPhone that gets no DHCP answer leaves the hotspot after 60 to 74 s.
 - Audio routes in the ConnectionMaster: `0xC7` the phone's Bluetooth music, `0x01` radio, `0x315` CarPlay's own. Without CarPlay the car restores `0xC7` after the phone returns. With CarPlay it did not; `carplayd --audio-route build c7` did.
+- After a restart of the head unit CarPlay can open before the phone's music link (function 4) is up. `0xC7` asked for in between was refused after 10 s (`ErrorCode 0x20`, info `c3`); 3 to 5 s after the link it was granted in 0.4 s.
 - The car can end up with no source at all, only `0x84` and `0x85` in the table: the song runs silently and the car reports no volume level, so the picture stays dimmed at the volume knob. What drops the source is not known. `carplayd --audio-route remove 1` (radio) or `remove c7` recreates it for a test.
 - Asking for `0xC7` makes iDrive open its Bluetooth player page (screen 1013) over CarPlay. The helper writes the app key file with the request, and the installed HMI plugin returns to CarPlay within about a second.
 - Voice button: a short press starts BMW's assistant (route `0x36`) as well as Siri, so `voice_key_idrive=1`. Holding it starts Siri through Bluetooth (`0x1EC`) under BMW's screen. Calls used `0x90` and `0x93`.
+- The menu runs `/opt/carplay/carplay-supervisor --service` instead of `carplayd` if it exists. Holding the volume knob did not restart the unit; `systemctl reboot` does.
 - BusyBox 1.21: no `sed -E`, no `setsid`, `od` has no `-A`, `head` wants `-n`. `scp` stalls, use `tar` through `ssh`.
 - Logs: the app writes to `/tmp/entry-carplay-service.log`. `app.log` is only the menu.
 
 ## Open
 
-1. Waiting while the car answers "busy" has not happened in a car since it was built. Walking away and returning worked, once with music and once with the radio on.
-2. Position frozen or late while driving. The app sends no GPS in wireless mode; the cause is not known.
-3. Start right after the car was switched on, while BMW's own phone links are still coming up. Starting with a phone that is connected already worked twice.
-4. Permanent installation, only after the first three.
-5. Bring the branch up to upstream's current `main` and offer the parts that are useful there.
+1. Position frozen or late while driving. The app sends no GPS in wireless mode; the cause is not known.
+2. CarPlay after a restart is slow: the car's Bluetooth is busy (status 5) for up to 40 s, and a failed drop of BMW's link costs 20 s more.
+3. App changes are offered to the original project in https://github.com/oguzkarcan/EntryNav2-CarPlay/pull/93. Next: driver scripts and installer, on a clean branch from its `main`, without this file.
 
 ## Credits and licence
 

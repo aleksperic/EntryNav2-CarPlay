@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Wireless CarPlay with a TP-Link Archer TX20U Nano (AX1800), installed.
+# The menu runs this instead of carplayd when it exists: only at Start, never while the car boots.
+# With the adapter it loads the driver and starts the wireless build. In every other case it starts
+# the installed carplayd with the installed settings, as if this file were not there.
+R=${ROOT:-}; D=$R/opt/carplay/usbwifi; DATA=$R/var/local/data/CarPlay; CONF=$DATA/carplay.conf
+OLD=$R/opt/carplay/carplayd; RUN=$R/tmp/entry-usbwifi; TRY=$DATA/usbwifi.loading; OFF=$DATA/usbwifi.disable
+STOP=$R/tmp/entry-carplay-service/STOP; SYS=$R/sys
+say() { echo "usbwifi: $*"; }
+installed() { say "$1; starting the installed app"; shift; exec "$OLD" "$@"; }
+loaded() { [ -d "$SYS/module/$1" ]; }
+adapter() {  # prints "disk PORT" or "wifi PORT"
+    for d in "$SYS"/bus/usb/devices/*; do
+        case "$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)" in
+            0bda:1a2b) echo "disk ${d##*/}"; return;;
+            35bc:0108) echo "wifi ${d##*/}"; return;;
+        esac
+    done
+}
+
+[ -f "$OFF" ] && installed "switched off by $OFF" "$@"
+[ -e "$DATA/usb" ] && installed "the menu is set to the cable" "$@"
+[ "$(uname -r)" = "3.12.25-FR21.0" ] || installed "other kernel $(uname -r)" "$@"
+A=$(adapter)
+[ -n "$A" ] || installed "no adapter" "$@"
+
+if [ ! -d "$SYS/class/net/wlan0" ]; then
+    # Still there from the last time: the unit went down while the driver was loading.
+    [ -f "$TRY" ] && installed "the last driver load did not finish (delete $TRY to try again)" "$@"
+    if loaded cfg80211 && [ ! -f "$RUN.cfg80211" ]; then
+        installed "another cfg80211 is loaded" "$@"
+    fi
+    echo "started" > "$TRY" && sync || installed "cannot write $TRY" "$@"
+    why=""
+    case "$A" in disk*)
+        if "$D/usbswitch.armv7" "${A#disk }"; then
+            n=0; while [ $n -lt 10 ]; do A=$(adapter); case "$A" in wifi*) break;; esac; sleep 1; n=$((n+1)); done
+        fi;;
+    esac
+    case "$A" in wifi*) ;; *) why="the adapter did not switch to Wi-Fi";; esac
+    [ -n "$why" ] || loaded rfkill || modprobe rfkill || why="rfkill failed"
+    if [ -z "$why" ] && ! loaded cfg80211; then
+        if insmod "$D/cfg80211.ko"; then : > "$RUN.cfg80211"; else why="cfg80211 failed"; fi
+    fi
+    [ -n "$why" ] || loaded 8852bu || insmod "$D/8852bu.ko" || why="driver failed"
+    if [ -z "$why" ]; then
+        n=0; while [ ! -d "$SYS/class/net/wlan0" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+        [ -d "$SYS/class/net/wlan0" ] || why="wlan0 did not appear"
+    fi
+    rm -f "$TRY"; sync
+    [ -z "$why" ] || installed "$why" "$@"
+fi
+
+# The installed settings with only the wireless ones replaced, made anew at every start.
+grep -vE '^[[:space:]]*(wireless|wired|wifi_[a-z]+|mfi_i2c|bt_dial|bt_dial_takeover|bt_music_return|voice_key_idrive)[[:space:]]*=' "$CONF" > "$RUN.conf" &&
+    cat "$D/wireless.conf" >> "$RUN.conf" || installed "cannot write the settings" "$@"
+[ -f "$STOP" ] && { say "stopped before the start"; exit 0; }
+# After a crash the menu does not do this for a supervisor.
+"$D/carplayd" --firewall-cleanup --config "$RUN.conf" >/dev/null 2>&1
+say "adapter ready, starting the wireless app"
+exec "$D/carplayd" "$@" --config "$RUN.conf"
