@@ -95,6 +95,7 @@ TEST_CASE(musicIsAskedForOnceWhenCarPlayOpensWithoutASource) {
             if (k.takeOpenRequest(ms)) {
                 ++asked;
                 at = s;
+                k.onOpenAnswer(true, ms);
             }
             CHECK(!k.takeRequest(ms));
         }
@@ -102,6 +103,59 @@ TEST_CASE(musicIsAskedForOnceWhenCarPlayOpensWithoutASource) {
         if (c == kNoSource) CHECK_EQ(static_cast<int64_t>(13), at);
         if (c == kVoiceFirst) CHECK_EQ(static_cast<int64_t>(23), at);
     }
+}
+
+// As recorded in the car on 2026-12-28 after a restart of the head unit: CarPlay opened 17 s before
+// the phone's music link, and the request in between was refused.
+TEST_CASE(musicAtTheOpeningWaitsForThePhonesMusicLink) {
+    enum Case { kLate, kNever, kVeryLate, kRadioMeanwhile, kCases };
+    for (int c = 0; c < kCases; ++c) {
+        plat::BtMusicKeeper k;
+        std::vector<int64_t> at;
+        for (int64_t s = 0; s < 300; ++s) {
+            const int64_t ms = 1000000 + s * 1000;
+            if (s == 0) k.onLink(false, ms);
+            if (s == 5) k.onCarPlay(ms);
+            if (s == (c == kVeryLate ? 200 : 22) && c != kNever) k.onLink(true, ms);
+            k.onTable(table(c == kRadioMeanwhile && s >= 15 ? 0x01U : 0U), ms);
+            if (k.takeOpenRequest(ms)) {
+                at.push_back(s);
+                k.onOpenAnswer(true, ms);
+            }
+        }
+        REQUIRE(at.size() == (c == kLate ? 1U : 0U));
+        if (c == kLate) CHECK_EQ(static_cast<int64_t>(25), at[0]);
+    }
+}
+
+TEST_CASE(musicAtTheOpeningIsAskedForAgainAfterARefusal) {
+    // Refused `c` times, each answer 2 s after the request.
+    for (unsigned c = 0; c <= 3U; ++c) {
+        plat::BtMusicKeeper k;
+        unsigned asked = 0U;
+        int64_t last = -1;
+        for (int64_t s = 0; s < 120; ++s) {
+            const int64_t ms = 1000000 + s * 1000;
+            k.onCarPlay(ms);
+            k.onTable(table(0U), ms);
+            if (k.takeOpenRequest(ms)) {
+                if (last >= 0) CHECK(s - last >= 5);
+                const bool granted = asked++ >= c;
+                s += granted ? 0 : 2;
+                last = s;
+                k.onOpenAnswer(granted, 1000000 + s * 1000);
+            }
+        }
+        CHECK_EQ(c < 3U ? c + 1U : 3U, asked);
+    }
+    // A source the driver chose after the refusal is left alone.
+    plat::BtMusicKeeper k;
+    k.onCarPlay(1000000);
+    k.onTable(table(0U), 1000000);
+    REQUIRE(k.takeOpenRequest(1008000));
+    k.onOpenAnswer(false, 1009000);
+    k.onTable(table(0x01U), 1010000);
+    CHECK(!k.takeOpenRequest(1015000));
 }
 
 #ifdef __linux__

@@ -11,7 +11,9 @@
 //
 // The same silence comes when the car has no source at all as CarPlay opens (seen in a car,
 // 2026-12-28: iDrive had dropped the phone's music while carplayd was stopped). Then the route is
-// asked for once; a source that is there, such as the radio, is left alone.
+// asked for; a source that is there, such as the radio, is left alone. After a restart of the head unit
+// CarPlay opens before the phone's music link is up, and a request at that moment is refused (seen in
+// a car, 2026-12-28): so it waits for that link, and asks again after a refusal.
 //
 // libvmostclient keeps one connection per process, so a helper `carplayd --bt-music FD` watches the
 // car's connection table and makes the request.
@@ -40,7 +42,10 @@ public:
     static const unsigned kTries = 3U;
     static const int64_t kOpenSettleMs = 8000;   // CarPlay's link is up for this long
     static const int64_t kOpenQuietMs = 3000;    // and the car has had no source for this long
-    static const int64_t kOpenGiveUpMs = 30000;  // later it is no longer about the start
+    static const int64_t kOpenLinkMs = 3000;     // and the phone's music link is up for this long
+    static const int64_t kOpenGiveUpMs = 30000;  // later it is no longer about the start; counts
+                                                 // from the music link if that came up later
+    static const int64_t kOpenLinkWaitMs = 120000;  // the longest wait for that link
 
     BtMusicKeeper();
     void onLink(bool up, int64_t now_ms);
@@ -49,8 +54,10 @@ public:
     void onTable(const std::vector<uint16_t>& table, int64_t now_ms);
     /// True when the request is due now; counts it.
     bool takeRequest(int64_t now_ms);
-    /// The same for a car without any source as CarPlay opens; true at most once.
+    /// The same for a car without any source as CarPlay opens; true at most kTries times.
     bool takeOpenRequest(int64_t now_ms);
+    /// The answer to that request. Only after a refusal, or none, it may be asked again.
+    void onOpenAnswer(bool granted, int64_t now_ms);
     bool waiting() const { return lost_ && link_lost_; }
 
 private:
@@ -67,6 +74,8 @@ private:
     int64_t open_since_ms_;   // -1 = CarPlay has not opened yet
     int64_t quiet_since_ms_;  // -1 = the car has a source, or the table was not read yet
     bool open_done_;
+    unsigned open_tries_;
+    int64_t open_next_ms_;
 };
 
 /// Serves `fd` until it closes. carplayd sends 'U' / 'D' (the phone's music link) and 'C' (CarPlay's link

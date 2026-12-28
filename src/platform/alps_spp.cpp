@@ -878,6 +878,9 @@ struct DbusAlpsSppLink::Impl {
                         }
                         car_phone_generation = car_phone_seen;
                         car_phone_links = 0U;
+                        if (music_link < 0) {
+                            music_link = 0;  // it has just connected: its music link comes later
+                        }
                     }
                     car_phone_links |= function;
                 } else if (!connecting && memcmp(car_phone, addr, 6) == 0) {

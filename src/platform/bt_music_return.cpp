@@ -31,12 +31,15 @@ const int64_t BtMusicKeeper::kRetryMs;
 const unsigned BtMusicKeeper::kTries;
 const int64_t BtMusicKeeper::kOpenSettleMs;
 const int64_t BtMusicKeeper::kOpenQuietMs;
+const int64_t BtMusicKeeper::kOpenLinkMs;
 const int64_t BtMusicKeeper::kOpenGiveUpMs;
+const int64_t BtMusicKeeper::kOpenLinkWaitMs;
 
 BtMusicKeeper::BtMusicKeeper()
     : link_up_(true), link_since_ms_(0), playing_(false), others_(), lost_(false), lost_ms_(0),
       link_lost_(false), other_since_ms_(-1), tries_(0U), next_ms_(0),
-      open_since_ms_(-1), quiet_since_ms_(-1), open_done_(false) {}
+      open_since_ms_(-1), quiet_since_ms_(-1), open_done_(false), open_tries_(0U),
+      open_next_ms_(0) {}
 
 void BtMusicKeeper::onLink(bool up, int64_t now_ms) {
     if (up == link_up_) {
@@ -112,16 +115,28 @@ bool BtMusicKeeper::takeOpenRequest(int64_t now_ms) {
     if (open_done_ || open_since_ms_ < 0) {
         return false;
     }
-    if (now_ms - open_since_ms_ > kOpenGiveUpMs) {
+    const int64_t since = std::max(open_since_ms_, link_since_ms_);
+    if (now_ms - open_since_ms_ > kOpenLinkWaitMs || (link_up_ && now_ms - since > kOpenGiveUpMs)) {
         open_done_ = true;
         return false;
     }
-    if (!link_up_ || now_ms - open_since_ms_ < kOpenSettleMs || quiet_since_ms_ < 0 ||
-        now_ms - quiet_since_ms_ < kOpenQuietMs) {
+    if (!link_up_ || now_ms - open_since_ms_ < kOpenSettleMs || now_ms - link_since_ms_ < kOpenLinkMs ||
+        quiet_since_ms_ < 0 || now_ms - quiet_since_ms_ < kOpenQuietMs || now_ms < open_next_ms_) {
         return false;
     }
-    open_done_ = true;
+    if (++open_tries_ >= kTries) {
+        open_done_ = true;
+    }
+    open_next_ms_ = now_ms + kRetryMs;
     return true;
+}
+
+void BtMusicKeeper::onOpenAnswer(bool granted, int64_t now_ms) {
+    if (granted) {
+        open_done_ = true;
+    } else {
+        open_next_ms_ = now_ms + kRetryMs;
+    }
 }
 
 #ifdef __linux__
@@ -198,8 +213,11 @@ int btMusicHelperLoop(int fd, const VmostApi* api, const char* app_key_file) {
         if (keeper.takeRequest(now_ms) || at_open) {
             // The plugin takes the mark for 2 s only, and the answer may take longer than that.
             writeAppKeyFile(app_key_file, "MUSIC");
-            session.request(true, kAudioRouteBtMusic, false);
+            const AudioRouteResult answer = session.request(true, kAudioRouteBtMusic, false);
             writeAppKeyFile(app_key_file, "MUSIC");
+            if (at_open) {
+                keeper.onOpenAnswer(answer == kAudioRouteGranted, monotonicMillis());
+            }
         }
     }
     session.close();
