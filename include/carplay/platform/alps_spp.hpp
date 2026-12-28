@@ -228,6 +228,8 @@ public:
     virtual bool requestSppConnect() { return false; }
     /// Changes every time a phone connects for calls or music; 0 while none is known.
     virtual uint32_t phoneGeneration() { return 0U; }
+    /// Takes over a phone that was connected before we listened. Ignored when one is known already.
+    virtual bool adoptPhone(const uint8_t /*address*/[6]) { return false; }
     /// The phone's Bluetooth music link: 1 up, 0 down, -1 nothing seen yet.
     virtual int musicLink() { return -1; }
     /// Drops one of BMW's own SPP links (function 1, instance 0 or 1; anything else is refused).
@@ -264,6 +266,7 @@ public:
     virtual bool requestSppDisconnect();
     virtual bool requestSppConnect();
     virtual uint32_t phoneGeneration();
+    virtual bool adoptPhone(const uint8_t address[6]);
     virtual int musicLink();
     virtual bool requestAppsDisconnect(uint8_t instance);
     virtual uint8_t takeCallFailure();
@@ -298,6 +301,7 @@ struct AlpsSppManagerConfig {
     /// `bt_dial`: call the phone instead of only waiting for it (unproven on a vehicle, default off).
     bool dial_phone;
     uint32_t dial_first_delay_ms;
+    uint32_t dial_adopted_delay_ms;  // the phone was there before we started: nothing to wait for
     uint32_t dial_retry_ms;
     unsigned dial_max_attempts;
     uint32_t dial_again_delay_ms;  // after a session, or when the car or our own slot is busy
@@ -326,6 +330,7 @@ struct AlpsSppManagerConfig {
           restore_poll_interval_ms(100U),
           dial_phone(false),
           dial_first_delay_ms(5000U),
+          dial_adopted_delay_ms(3000U),
           dial_retry_ms(20000U),
           dial_max_attempts(5U),
           dial_again_delay_ms(5000U),
@@ -416,6 +421,7 @@ private:
     void handleLinkFatalError(const std::string& reason);
     void handleAdvertTimer(uint32_t timer_id);
     void dialPhoneIfDue();
+    void adoptConnectedPhone();
     /// Bit n set: BMW's SPP slot n (0 or 1) holds a phone. False when slot 0 is unreadable.
     bool readBmwLinks(unsigned& up, std::string* text = NULL);
     void startTakeover();
@@ -449,6 +455,8 @@ private:
     int64_t dial_next_ns_;
     enum TakeoverPhase { kTakeoverIdle, kTakeoverDropping, kTakeoverRedial, kTakeoverCalling };
     unsigned dial_busy_;
+    unsigned adopt_checks_;  // looks left for a phone that was connected before the start
+    bool adopted_;
     TakeoverPhase takeover_phase_;
     uint32_t takeover_timer_id_;
     int64_t takeover_deadline_ns_;

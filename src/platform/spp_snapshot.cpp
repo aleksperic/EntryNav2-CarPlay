@@ -173,6 +173,12 @@ bool extractSppLayout(const ElfSymbols& elf, SppLayout& out, std::string* error_
     out.app_got = app_sym.got;
     out.info_got = info_sym.got;
     out.connections_got = conn_sym.got;
+    // Optional: without it the phone is only found when it connects.
+    ElfSymbolInfo calls_sym;
+    if (elf.findSymbol("hfp", calls_sym) && calls_sym.got != 0 && calls_sym.size == kAlpsHfpSymbolSize) {
+        out.calls = calls_sym.value;
+        out.calls_got = calls_sym.got;
+    }
     return true;
 }
 
@@ -575,6 +581,74 @@ bool SppSnapshotReader::read(unsigned instance, SppSlotSnapshot& out, bool allow
     }
 
     out = second;
+    error_.clear();
+    return true;
+}
+
+bool SppSnapshotReader::readCallsPhoneOnce(bool& connected, uint8_t address[6]) {
+    connected = false;
+    memset(address, 0, 6U);
+    for (unsigned i = 0; i < kAlpsHfpSymbolSize / kAlpsHfpStride; ++i) {
+        const uint64_t base = static_cast<uint64_t>(target_.base_address) + target_.layout.calls +
+                              i * kAlpsHfpStride;
+        uint8_t flags = 0U;
+        uint8_t raw[6];
+        if (base + kAlpsHfpStride > 0xffffffffULL ||
+            !backend_->readBytes(static_cast<uint32_t>(base) + kAlpsHfpFlagsOffset, &flags, 1U) ||
+            !backend_->readBytes(static_cast<uint32_t>(base) + kAlpsHfpAddressOffset, raw, 6U)) {
+            error_ = "incomplete read of the ALPS calls table";
+            return false;
+        }
+        static const uint8_t kNone[6] = {0U, 0U, 0U, 0U, 0U, 0U};
+        if ((flags & kAlpsHfpConnectedBit) != 0U && memcmp(raw, kNone, 6U) != 0) {
+            memcpy(address, raw, 6U);
+            connected = true;
+            return true;
+        }
+    }
+    return true;
+}
+
+bool SppSnapshotReader::readCallsPhone(bool& connected, uint8_t address[6]) {
+    connected = false;
+    memset(address, 0, 6U);
+    if (!open_ || target_.layout.calls == 0U || !checkProcessIdentity()) {
+        error_ = "no ALPS calls table or ALPS process replaced";
+        return false;
+    }
+    uint8_t got_raw[4];
+    uint32_t got = 0;
+    const uint64_t got_addr = static_cast<uint64_t>(target_.base_address) + target_.layout.calls_got;
+    if (got_addr > 0xffffffffULL ||
+        !backend_->readBytes(static_cast<uint32_t>(got_addr), got_raw, 4U)) {
+        error_ = "ALPS calls table relocation unreadable";
+        return false;
+    }
+    readU32LeBytes(got_raw, got);
+    if (got != target_.base_address + target_.layout.calls) {
+        error_ = "incompatible ALPS calls table";
+        return false;
+    }
+
+    bool first = false;
+    bool second = false;
+    uint8_t first_addr[6];
+    uint8_t second_addr[6];
+    if (!readCallsPhoneOnce(first, first_addr)) {
+        return false;
+    }
+    if (double_read_delay_ms_ > 0U) {
+        backend_->sleepMs(double_read_delay_ms_);
+    }
+    if (!readCallsPhoneOnce(second, second_addr)) {
+        return false;
+    }
+    if (first != second || memcmp(first_addr, second_addr, 6U) != 0) {
+        error_ = "ALPS calls link changing";
+        return false;
+    }
+    connected = second;
+    memcpy(address, second_addr, 6U);
     error_.clear();
     return true;
 }

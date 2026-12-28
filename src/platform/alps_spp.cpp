@@ -495,6 +495,7 @@ bool DbusAlpsSppLink::setDataInterface(uint8_t, uint8_t, int) { return false; }
 bool DbusAlpsSppLink::requestSppDisconnect() { return false; }
 bool DbusAlpsSppLink::requestSppConnect() { return false; }
 uint32_t DbusAlpsSppLink::phoneGeneration() { return 0U; }
+bool DbusAlpsSppLink::adoptPhone(const uint8_t /*address*/[6]) { return false; }
 int DbusAlpsSppLink::musicLink() { return -1; }
 bool DbusAlpsSppLink::requestAppsDisconnect(uint8_t) { return false; }
 uint8_t DbusAlpsSppLink::takeCallFailure() { return 0U; }
@@ -1532,6 +1533,21 @@ uint32_t DbusAlpsSppLink::phoneGeneration() {
     return gen;
 }
 
+bool DbusAlpsSppLink::adoptPhone(const uint8_t address[6]) {
+    pthread_mutex_lock(&impl_->mu);
+    const bool take = impl_->active && !impl_->monitor && impl_->car_phone_generation == 0U;
+    if (take) {
+        memcpy(impl_->car_phone, address, sizeof(impl_->car_phone));
+        if (++impl_->car_phone_seen == 0U) {
+            impl_->car_phone_seen = 1U;
+        }
+        impl_->car_phone_generation = impl_->car_phone_seen;
+        impl_->car_phone_links = kAlpsDmFunctionCalls;
+    }
+    pthread_mutex_unlock(&impl_->mu);
+    return take;
+}
+
 int DbusAlpsSppLink::musicLink() {
     pthread_mutex_lock(&impl_->mu);
     const int up = impl_->music_link;
@@ -1678,6 +1694,8 @@ AlpsSppManager::AlpsSppManager(Reactor& reactor,
       dial_paused_(false),
       dial_next_ns_(0),
       dial_busy_(0U),
+      adopt_checks_(0U),
+      adopted_(false),
       takeover_phase_(kTakeoverIdle),
       takeover_timer_id_(Reactor::kNoTimer),
       takeover_deadline_ns_(0),
@@ -1792,6 +1810,8 @@ bool AlpsSppManager::start(std::string* error_out) {
         dial_attempts_ = 0U;
         dial_paused_ = false;
         dial_next_ns_ = 0;
+        adopt_checks_ = 5U;
+        adopted_ = false;
         advert_timer_id_ = reactor_.startTimer(1000, 1000, &advert_handler_);
         if (config_.music_return) {
             music_return_.start();
@@ -2118,10 +2138,36 @@ void AlpsSppManager::callWhenPhoneReturns() {
     dial_paused_ = false;
 }
 
+void AlpsSppManager::adoptConnectedPhone() {
+    // The car reports a phone only when it connects. One that is connected already would never be
+    // called, and the driver had to switch its Bluetooth off and on.
+    if (adopt_checks_ == 0U) {
+        return;
+    }
+    if (link_->phoneGeneration() != 0U) {
+        adopt_checks_ = 0U;
+        return;
+    }
+    bool connected = false;
+    uint8_t address[6];
+    if (!reader_.readCallsPhone(connected, address)) {
+        if (--adopt_checks_ == 0U) {
+            CARPLAY_LOG_INFO("alps", "cannot tell whether a phone is connected already (%s)",
+                             reader_.error().c_str());
+        }
+        return;
+    }
+    adopt_checks_ = 0U;
+    adopted_ = connected && link_->adoptPhone(address);
+    // Never the address: logs get shared.
+    CARPLAY_LOG_INFO("alps", "phone connected before the start: %s", adopted_ ? "yes" : "no");
+}
+
 void AlpsSppManager::dialPhoneIfDue() {
     if (!config_.dial_phone || dial_paused_) {
         return;
     }
+    adoptConnectedPhone();
     const uint32_t generation = link_->phoneGeneration();
     const int64_t now_ns = reactor_.now();
     if (generation != dial_generation_) {
@@ -2129,8 +2175,10 @@ void AlpsSppManager::dialPhoneIfDue() {
         dial_attempts_ = 0U;
         dial_busy_ = 0U;
         endTakeover();
-        const uint32_t delay_ms = config_.dial_takeover ? config_.takeover_first_delay_ms
-                                                        : config_.dial_first_delay_ms;
+        const uint32_t delay_ms = adopted_ ? config_.dial_adopted_delay_ms
+                                  : config_.dial_takeover ? config_.takeover_first_delay_ms
+                                                          : config_.dial_first_delay_ms;
+        adopted_ = false;
         dial_next_ns_ = now_ns + static_cast<int64_t>(delay_ms) * 1000000LL;
         if (generation != 0U) {
             CARPLAY_LOG_INFO("alps", "a phone is connected to the car: calling it for CarPlay in %u ms",

@@ -34,6 +34,12 @@ static const uint32_t kAlpsAppRecordOffset = 0x64cU;
 static const uint32_t kAlpsAppRecordStride = 34U;
 static const uint32_t kAlpsSppInfoStride = 80U;
 static const uint32_t kAlpsSppConnectedStride = 6U;
+// The calls link (`hfp`, two phones). hfpOnConnected sets the bit, hfpOnDisconnected clears it.
+static const uint32_t kAlpsHfpSymbolSize = 384U;
+static const uint32_t kAlpsHfpStride = 192U;
+static const uint32_t kAlpsHfpFlagsOffset = 0x9cU;
+static const uint32_t kAlpsHfpAddressOffset = 0xb0U;
+static const uint8_t kAlpsHfpConnectedBit = 0x04U;
 
 static const uint8_t kAlpsBmwAppsSlot = 0U;
 static const uint8_t kAlpsNativeCarPlaySlot = 1U;
@@ -75,10 +81,13 @@ struct SppLayout {
     uint32_t app_got;
     uint32_t info_got;
     uint32_t connections_got;
+    uint32_t calls;      // `hfp`; 0 when missing or of an unknown size
+    uint32_t calls_got;
 
     SppLayout()
         : app(0), info(0), connections(0),
-          app_got(0), info_got(0), connections_got(0) {}
+          app_got(0), info_got(0), connections_got(0),
+          calls(0), calls_got(0) {}
 };
 
 struct SppSlotSnapshot {
@@ -173,6 +182,10 @@ public:
     /// process start-ticks identity and state stability.
     bool read(unsigned instance, SppSlotSnapshot& out, bool allow_split = false);
 
+    /// The phone whose calls link is up, in the byte order ALPS uses on D-Bus. Returns false when the
+    /// table cannot be read reliably; `connected` is false when no phone is there.
+    bool readCallsPhone(bool& connected, uint8_t address[6]);
+
     bool checkProcessIdentity() const;
     int pid() const { return open_ ? target_.pid : 0; }
     const std::string& identity() const { return target_.identity; }
@@ -184,6 +197,7 @@ private:
     SppSnapshotReader& operator=(const SppSnapshotReader&) = delete;
 
     bool readOnce(unsigned instance, SppSlotSnapshot& out, bool allow_split);
+    bool readCallsPhoneOnce(bool& connected, uint8_t address[6]);
 
     ProcSppMemoryBackend default_backend_;
     SppMemoryBackend* backend_;
