@@ -52,7 +52,7 @@ Seen on software `202207190806`, kernel `3.12.25-FR21.0`. Other versions may dif
 
 ## Open
 
-1. Test in a car: walk away and return, with music and with the radio on.
+1. Waiting while the car answers "busy" has not happened in a car since it was built. Walking away and returning worked, once with music and once with the radio on.
 2. Position frozen or late while driving. The app sends no GPS in wireless mode; the cause is not known.
 3. Start without switching the iPhone's Bluetooth off and on.
 4. Permanent installation, only after the first three.

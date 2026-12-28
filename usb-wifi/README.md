@@ -34,8 +34,8 @@ If your head unit has its own Wi-Fi, you do not need this. Use the original proj
 | Wireless CarPlay over the adapter, 2.4 GHz | Works |
 | Staying connected | Works: 12 minutes without a drop, including picture |
 | Music and calls over the car's Bluetooth | Music works. Calls and Siri not tested yet |
-| CarPlay returns after you walk away and come back | Worked once, failed once. **The fix is not tested in a car yet** |
-| Music returns after you come back | **The fix is not tested in a car yet.** By hand: select the iPhone in **Media** |
+| CarPlay returns after you walk away and come back | Worked in both tests of this version, 20 to 25 seconds after Bluetooth was back. An earlier version failed once while the car's Bluetooth was busy; the fix for that has only been tested on a computer |
+| Music returns after you come back | Worked, tested once. With the radio on, the radio stayed on, also tested once |
 | Start without switching the iPhone's Bluetooth off and on | Not yet |
 | Permanent installation | Not yet, on purpose |
 | 5 GHz | The hotspot works, but not offered here, see [Limits](#limits) |
