@@ -36,7 +36,7 @@ If your head unit has its own Wi-Fi, you do not need this. Use the original proj
 | Music and calls over the car's Bluetooth | Music works. Calls and Siri not tested yet |
 | CarPlay returns after you walk away and come back | Worked in both tests of this version, 20 to 25 seconds after Bluetooth was back. An earlier version failed once while the car's Bluetooth was busy; the fix for that has only been tested on a computer |
 | Music returns after you come back | Worked, tested once. With the radio on, the radio stayed on, also tested once |
-| Start without switching the iPhone's Bluetooth off and on | Not yet |
+| CarPlay opens by itself after **Start**, with the iPhone already connected to the car | Worked twice, 10 to 12 seconds after **Start**. Not tested yet right after the car was switched on |
 | Permanent installation | Not yet, on purpose |
 | 5 GHz | The hotspot works, but not offered here, see [Limits](#limits) |
 
@@ -128,8 +128,8 @@ Park, keep the ignition on, and plug in the adapter.
 
    It must end with `READY`. A line that starts with `STOP:` says what is wrong.
 3. Select **Media → Apple CarPlay → Start Apple CarPlay**.
-4. On the iPhone, paired with the car before, turn **Bluetooth off, wait 15 seconds, and turn it on**.
-5. Accept the CarPlay question on the iPhone. CarPlay opens 15 to 30 seconds after Bluetooth is back.
+4. The iPhone must be paired with the car, with its Bluetooth on. If it is connected already, CarPlay opens after 10 to 15 seconds. If it connects later, allow up to 40 seconds.
+5. Accept the CarPlay question on the iPhone if it appears.
 
 ### Going back
 
@@ -140,7 +140,7 @@ Run `ssh root@169.254.1.0 'sh /tmp/wtest/stop.sh'` or restart the head unit. The
 | What you see | What to do |
 |---|---|
 | `STOP: adapter not found` | Use a USB port that carries data. `cat /sys/bus/usb/devices/*/idVendor` should show `35bc` or `0bda` |
-| CarPlay does not open | Turn the iPhone's Bluetooth off for 15 seconds and on again. The app calls only phones that connect after it has started |
+| CarPlay does not open | Turn the iPhone's Bluetooth off for 15 seconds and on again. In `/tmp/entry-carplay-service.log`, `phone connected before the start: no` means the car did not have it connected for calls |
 | The song moves but there is no sound | Select the iPhone in **Media** |
 | Nothing after coming back to the car | Wait two minutes, then Bluetooth off and on. In `/tmp/entry-carplay-service.log`, `status=5` means the car's Bluetooth was busy |
 | Anything else | Restart the head unit |

@@ -45,6 +45,7 @@ Seen on software `202207190806`, kernel `3.12.25-FR21.0`. Other versions may dif
 - The iPhone has one iAP2 link and gives it to BMW's own link first: Bluetooth slot 0 or 1. The app drops those and calls on slot 5.
 - `BtApplDeviceConnectInd` status: 0 connected, 4 refused or failed, 5 busy, 7 the old link is still there. Disconnect reason: 1 car, 2 phone, 3 link lost.
 - Status 5 comes from the connection manager as a whole (`cmHostConReq`: pairing, search, reconnect, another connection), not from one slot, and a disconnect is refused for the same reasons. It once lasted more than 86 s. What caused it is not known; `usb-wifi/tools/bt_state.sh` shows which flag is set.
+- The car reports a phone only when it connects. One that is connected already is in the table `hfp` of `libevo_btappl.so`: two entries of 192 bytes, flag bit 2 at `0x9c`, address at `0xb0`.
 - An iPhone that gets no DHCP answer leaves the hotspot after 60 to 74 s.
 - Audio routes in the ConnectionMaster: `0xC7` the phone's Bluetooth music, `0x01` radio, `0x315` CarPlay's own. Without CarPlay the car restores `0xC7` after the phone returns. With CarPlay it did not; `carplayd --audio-route build c7` did.
 - BusyBox 1.21: no `sed -E`, no `setsid`, `od` has no `-A`, `head` wants `-n`. `scp` stalls, use `tar` through `ssh`.
@@ -54,7 +55,7 @@ Seen on software `202207190806`, kernel `3.12.25-FR21.0`. Other versions may dif
 
 1. Waiting while the car answers "busy" has not happened in a car since it was built. Walking away and returning worked, once with music and once with the radio on.
 2. Position frozen or late while driving. The app sends no GPS in wireless mode; the cause is not known.
-3. Start without switching the iPhone's Bluetooth off and on.
+3. Start right after the car was switched on, while BMW's own phone links are still coming up. Starting with a phone that is connected already worked twice.
 4. Permanent installation, only after the first three.
 5. Bring the branch up to upstream's current `main` and offer the parts that are useful there.
 
