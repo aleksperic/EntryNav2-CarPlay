@@ -32,7 +32,7 @@ Fork of [oguzkarcan/EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-C
 | Bluetooth link, calling the iPhone | `src/platform/alps_spp.cpp` (PolyForm Noncommercial, keep its header) |
 | Connection states | `src/platform/carplay_connectivity.cpp` |
 | Hotspot, address server | `src/platform/wifi_ap.cpp` |
-| Music after coming back | `src/platform/bt_music_return.cpp` |
+| Music after coming back, or without a source | `src/platform/bt_music_return.cpp` |
 | Settings | `src/platform/safe_mode.cpp`, described in `docs/CONNECTIVITY.md` |
 | Drivers | `usb-wifi/drivers/` |
 
@@ -48,6 +48,9 @@ Seen on software `202207190806`, kernel `3.12.25-FR21.0`. Other versions may dif
 - The car reports a phone only when it connects. One that is connected already is in the table `hfp` of `libevo_btappl.so`: two entries of 192 bytes, flag bit 2 at `0x9c`, address at `0xb0`.
 - An iPhone that gets no DHCP answer leaves the hotspot after 60 to 74 s.
 - Audio routes in the ConnectionMaster: `0xC7` the phone's Bluetooth music, `0x01` radio, `0x315` CarPlay's own. Without CarPlay the car restores `0xC7` after the phone returns. With CarPlay it did not; `carplayd --audio-route build c7` did.
+- The car can end up with no source at all, only `0x84` and `0x85` in the table: the song runs silently and the car reports no volume level, so the picture stays dimmed at the volume knob. What drops the source is not known. `carplayd --audio-route remove 1` (radio) or `remove c7` recreates it for a test.
+- Asking for `0xC7` makes iDrive open its Bluetooth player page (screen 1013) over CarPlay. The helper writes the app key file with the request, and the installed HMI plugin returns to CarPlay within about a second.
+- Voice button: a short press starts BMW's assistant (route `0x36`) as well as Siri, so `voice_key_idrive=1`. Holding it starts Siri through Bluetooth (`0x1EC`) under BMW's screen. Calls used `0x90` and `0x93`.
 - BusyBox 1.21: no `sed -E`, no `setsid`, `od` has no `-A`, `head` wants `-n`. `scp` stalls, use `tar` through `ssh`.
 - Logs: the app writes to `/tmp/entry-carplay-service.log`. `app.log` is only the menu.
 

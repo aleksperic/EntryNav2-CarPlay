@@ -33,7 +33,9 @@ If your head unit has its own Wi-Fi, you do not need this. Use the original proj
 |---|---|
 | Wireless CarPlay over the adapter, 2.4 GHz | Works |
 | Staying connected | Works: 12 minutes without a drop, including picture |
-| Music and calls over the car's Bluetooth | Music works. Calls and Siri not tested yet |
+| Music over the car's Bluetooth | Works. If the car has no source selected when CarPlay opens, the app asks once for the iPhone's music; worked in both tests |
+| Calls | Work: car speakers, no echo reported, music comes back afterwards |
+| Siri | Hold the voice button on the wheel, or say "Siri". Siri answers, but BMW's voice screen covers CarPlay meanwhile. A short press is BMW's own assistant, see [settings](#what-was-changed-in-the-app) |
 | CarPlay returns after you walk away and come back | Worked in both tests of this version, 20 to 25 seconds after Bluetooth was back. An earlier version failed once while the car's Bluetooth was busy; the fix for that has only been tested on a computer |
 | Music returns after you come back | Worked, tested once. With the radio on, the radio stayed on, also tested once |
 | CarPlay opens by itself after **Start**, with the iPhone already connected to the car | Worked twice, 10 to 12 seconds after **Start**. Not tested yet right after the car was switched on |
@@ -141,7 +143,7 @@ Run `ssh root@169.254.1.0 'sh /tmp/wtest/stop.sh'` or restart the head unit. The
 |---|---|
 | `STOP: adapter not found` | Use a USB port that carries data. `cat /sys/bus/usb/devices/*/idVendor` should show `35bc` or `0bda` |
 | CarPlay does not open | Turn the iPhone's Bluetooth off for 15 seconds and on again. In `/tmp/entry-carplay-service.log`, `phone connected before the start: no` means the car did not have it connected for calls |
-| The song moves but there is no sound | Select the iPhone in **Media** |
+| The song moves but there is no sound, or CarPlay turns see-through at the volume knob | The car has no source selected. Select the iPhone in **Media** |
 | Nothing after coming back to the car | Wait two minutes, then Bluetooth off and on. In `/tmp/entry-carplay-service.log`, `status=5` means the car's Bluetooth was busy |
 | Anything else | Restart the head unit |
 
@@ -164,7 +166,8 @@ All of it is off unless `carplay.conf` turns it on; `start.sh` does that for the
 | `wifi_dhcp=1` | Gives the iPhone a network address. Without it, the iPhone left after about a minute |
 | `bt_dial=1` | The car calls the iPhone for CarPlay instead of only waiting |
 | `bt_dial_takeover=1` | Drops BMW's own app links first, which otherwise block CarPlay. The My BMW app loses its Bluetooth link meanwhile |
-| `bt_music_return=1` | Brings the iPhone's music back after you return, unless you chose something else |
+| `bt_music_return=1` | Brings the iPhone's music back after you return, unless you chose something else. Also asks for it once when CarPlay opens and the car has no source at all |
+| `voice_key_idrive=1` | A short press of the voice button no longer starts Siri. In the car this was built in, BMW's assistant answered the same press, so both ran at once. Remove the line if yours leaves the short press alone |
 
 Tools for finding faults, all read-only: `tools/bt_state.sh` (why the car's Bluetooth is busy) and `tools/audio-listen` (the car's audio connections).
 

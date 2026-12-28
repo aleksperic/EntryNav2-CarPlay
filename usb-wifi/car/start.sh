@@ -25,7 +25,7 @@ if [ -z "$ROOT" ] && [ ! -d /sys/class/net/wlan0 ]; then
     [ -d /sys/class/net/wlan0 ] || die "wlan0 did not appear"
 fi
 # Installed settings, with only the wireless ones replaced.
-grep -vE '^[[:space:]]*(wireless|wired|wifi_[a-z]+|mfi_i2c|bt_dial|bt_dial_takeover|bt_music_return|log_level)[[:space:]]*=' "$CONF" > "$W/carplay.conf" || die "cannot copy settings"
+grep -vE '^[[:space:]]*(wireless|wired|wifi_[a-z]+|mfi_i2c|bt_dial|bt_dial_takeover|bt_music_return|voice_key_idrive|log_level)[[:space:]]*=' "$CONF" > "$W/carplay.conf" || die "cannot copy settings"
 cat >> "$W/carplay.conf" <<C
 wireless=1
 wired=0
@@ -38,6 +38,7 @@ wifi_dhcp=1
 bt_music_return=1
 bt_dial=1
 bt_dial_takeover=1
+voice_key_idrive=1
 log_level=debug
 C
 chmod 755 "$W/carplayd"
