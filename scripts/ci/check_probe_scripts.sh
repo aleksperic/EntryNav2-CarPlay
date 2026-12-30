@@ -623,6 +623,8 @@ esac
 : > "$FAKE_ROOT/var/local/data/CarPlay/app-guard"
 : > "$FAKE_ROOT/var/local/data/CarPlay/bootguard"
 : > "$FAKE_ROOT/var/local/data/CarPlay/usb"
+: > "$FAKE_ROOT/var/local/data/CarPlay/car_speakers.refused"
+: > "$FAKE_ROOT/var/local/data/CarPlay/voice_key_off"
 printf 'runtime log\n' > "$FAKE_ROOT/var/local/data/CarPlay/app.log"
 printf 'id\n' > "$FAKE_ROOT/var/local/data/CarPlay/identity.bin"
 printf 'ctrl\n' > "$FAKE_ROOT/var/local/data/CarPlay/controllers.bin"
@@ -679,6 +681,8 @@ sh "$FAKE_ROOT/var/local/data/CarPlay/.install-backup/uninstall.sh" --root "$FAK
 [ ! -e "$FAKE_ROOT/var/local/data/CarPlay/app-guard" ]
 [ ! -e "$FAKE_ROOT/var/local/data/CarPlay/bootguard" ]
 [ ! -e "$FAKE_ROOT/var/local/data/CarPlay/usb" ]
+[ ! -e "$FAKE_ROOT/var/local/data/CarPlay/car_speakers.refused" ]
+[ ! -e "$FAKE_ROOT/var/local/data/CarPlay/voice_key_off" ]
 [ ! -e "$FAKE_ROOT/var/local/data/CarPlay/app.log" ]
 [ ! -e "$FAKE_ROOT/var/local/data/CarPlay/identity.bin" ]
 [ ! -e "$FAKE_ROOT/var/local/data/CarPlay/controllers.bin" ]
