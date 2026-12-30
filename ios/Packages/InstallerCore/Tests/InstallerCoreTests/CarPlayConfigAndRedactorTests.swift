@@ -70,6 +70,7 @@ struct CarPlayConfigAndRedactorTests {
         ssid=MyHomeWiFi passwd=SuperSecret123 psk=AnotherSecret
         ssid="My BMW WiFi" psk='Quoted Secret 42' key=privkey99 token=tok123 device_name="Koray iPhone"
         udid=00008110-0012345678901234
+        CarPlayDaemon: device connected name="Zeynep's "big" Phone" model="iPhone15,3"
         """
         let redacted = LogRedactor.redact(raw)
 
@@ -93,5 +94,8 @@ struct CarPlayConfigAndRedactorTests {
         #expect(!redacted.contains("tok123"))
         #expect(!redacted.contains("Koray iPhone"))
         #expect(!redacted.contains("00008110-0012345678901234"))
+        #expect(!redacted.contains("Zeynep"))
+        #expect(!redacted.contains("big"))
+        #expect(redacted.contains(#"model="iPhone15,3""#))
     }
 }
