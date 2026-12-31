@@ -15,6 +15,7 @@
 # Typical invocations:
 #   make test-host BIN_EXT=.exe                 # Windows (w64devkit)
 #   make test-host                              # Linux host / CI (CXX=... CXXFLAGS=... may be passed)
+#   make test-valgrind                          # Linux host, every test binary under Valgrind memcheck
 #   make arm-core | make arm-platform           # HU_ENTRYNAV2 cross build (arm-linux-gnueabihf-*)
 
 CXX ?= g++
@@ -99,7 +100,7 @@ TEST_SRCS := $(sort $(wildcard tests/test_*.cpp))
 TEST_BINS := $(patsubst tests/%.cpp,$(BUILD_DIR)/%$(BIN_EXT),$(TEST_SRCS))
 TEST_OBJS := $(patsubst tests/%.cpp,$(BUILD_DIR)/%.o,$(TEST_SRCS))
 
-.PHONY: all core platform daemon speaker-test hmiapp hmiapp-res install-layout tests test-host fuzz carlib-smoke clean arm-core arm-platform arm-daemon arm-hmiapp
+.PHONY: all core platform daemon speaker-test hmiapp hmiapp-res install-layout tests test-host test-valgrind fuzz carlib-smoke clean arm-core arm-platform arm-daemon arm-hmiapp
 
 all: test-host
 
@@ -235,6 +236,10 @@ arm-hmiapp:
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
+
+# Run every test binary under Valgrind memcheck (leak check; Linux, needs valgrind).
+test-valgrind:
+	sh scripts/ci/valgrind.sh
 
 fuzz:
 	sh scripts/ci/fuzz.sh

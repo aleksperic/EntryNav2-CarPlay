@@ -1521,8 +1521,8 @@ TEST_CASE(bridgeUsbConfigHoldFlagLifecycle) {
     UsbCarPlayBridgeConfig cfg;
     cfg.usbcfg_hold_path = hold;
     {
+        RecordingBridgeListener listener;  // declared first: the bridge destructor notifies it
         UsbCarPlayBridge bridge(fake_usb, fake_tap, cfg);
-        RecordingBridgeListener listener;
         REQUIRE(bridge.start(reactor, &listener));
         CHECK(access(hold.c_str(), F_OK) != 0);  // nothing before a device arrives
 

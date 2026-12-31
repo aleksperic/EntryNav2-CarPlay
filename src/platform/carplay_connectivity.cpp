@@ -326,6 +326,10 @@ CarPlayConnectivity::CarPlayConnectivity(Reactor& reactor, pairing::RandomSource
 
 CarPlayConnectivity::~CarPlayConnectivity() {
     stop();
+    delete wireless_iap2_session_;
+    wireless_iap2_session_ = NULL;
+    delete wired_iap2_session_;
+    wired_iap2_session_ = NULL;
 }
 
 void CarPlayConnectivity::setFirewallExecOpsForTest(FirewallExecOps* ops) {
@@ -479,6 +483,13 @@ bool CarPlayConnectivity::start(SessionServer& server,
         reportError("CarPlayConnectivity::start requires initialized Reactor and listening SessionServer");
         return false;
     }
+
+    // Sessions from a previous run are kept allocated by stop() (see there) and deleted here,
+    // outside any Session callback.
+    delete wireless_iap2_session_;
+    wireless_iap2_session_ = NULL;
+    delete wired_iap2_session_;
+    wired_iap2_session_ = NULL;
 
     stopping_ = false;
     in_teardown_ = false;
@@ -967,12 +978,14 @@ void CarPlayConnectivity::stop() {
     bt_adapter_.setSession(NULL);
     bt_adapter_.setDownstreamListener(NULL);
     bt_adapter_.setTransport(NULL);
+    // Do NOT delete the sessions here: stop() can be called reentrantly from a connectivity or
+    // listener callback while Session::onLinkPayload()/tick() is still on the stack, and deleting
+    // it would be a use-after-free. They stay allocated (reset + detached) and are deleted by
+    // start() or ~CarPlayConnectivity().
     if (wireless_iap2_session_ != NULL) {
         if (wireless_iap2_session_->state() != iap2::kSessionIdle) {
             wireless_iap2_session_->reset(false);
         }
-        delete wireless_iap2_session_;
-        wireless_iap2_session_ = NULL;
     }
     if (bt_transport_ != NULL) {
         bt_transport_->stop();
@@ -989,8 +1002,6 @@ void CarPlayConnectivity::stop() {
         if (wired_iap2_session_->state() != iap2::kSessionIdle) {
             wired_iap2_session_->reset(false);
         }
-        delete wired_iap2_session_;
-        wired_iap2_session_ = NULL;
     }
     if (usb_bridge_ != NULL) {
         usb_bridge_->stop();
