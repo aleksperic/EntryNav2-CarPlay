@@ -42,7 +42,7 @@ const uint32_t kTouchLogWindowMs = 10000U;
 const size_t kLogPayloadMax = 16U;
 const unsigned kKeyNotAvailable = 3U;  // what a key reports at start-up, before it was pressed
 
-/// The gear, for #58: asked for only while the log is kept or without the menu. 2 is reverse in both.
+/// The gear, for #58. 2 is reverse in both.
 const uint8_t kVehicleFblock = 0x05U;
 const uint8_t kVehicleInstance = 0x00U;
 struct GearFunction {
@@ -297,7 +297,6 @@ EvoKnob::EvoKnob()
       owned_(false),
       phone_to_idrive_(false),
       log_kept_(false),
-      follow_gear_(false),
       touchpad_(false),
       touch_reports_due_(false),
       started_(false),
@@ -527,7 +526,6 @@ bool EvoKnob::start(const EvoKnobConfig& cfg, EventCallback cb, void* user) {
     {
         detail::EvoStateLock lock(state_sync_);
         mode_ = cfg.mode;
-        follow_gear_ = cfg.follow_gear;
         event_slot_.setAndWaitLocked(cb, user, detail::currentCallbackThreadId(), state_sync_);
     }
     if (!load()) {
@@ -1601,16 +1599,10 @@ void EvoKnob::askTouchReports() {
                      static_cast<unsigned>(on[0]));
 }
 
-/// Where the iDrive plugin does not load, nobody else tells carplayd that reverse is engaged (#58).
-/// Asks the car itself, once per connection, and only while the log is kept or without the menu;
-/// after the first answer it reports every change by itself.
+/// Where the iDrive plugin does not load, or iDrive does not pass the gear on to it, nobody else tells
+/// carplayd that reverse is engaged and the picture covers the camera (#58). Asks the car itself, once
+/// per connection; after the first answer it reports every change by itself.
 void EvoKnob::askGear() {
-    {
-        detail::EvoStateLock lock(state_sync_);
-        if (!log_kept_ && !follow_gear_) {
-            return;
-        }
-    }
     if (gear_asked_) {
         if (gear_waiting_ && static_cast<uint32_t>(clock_() - gear_asked_ms_) >= kGearAnswerMs) {
             gear_waiting_ = false;

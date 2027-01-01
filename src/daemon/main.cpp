@@ -952,7 +952,6 @@ int main(int argc, char** argv) {
     signal(SIGINT, &onSignal);
     signal(SIGTERM, &onSignal);
 
-    cfg.knob_config.follow_gear = cli.without_menu;
     cfg.stop_flag = &g_stop_requested;
     if (cfg.tick_interval_ms <= 0) {
         cfg.tick_interval_ms = 100;  // the tick is what observes stop_flag

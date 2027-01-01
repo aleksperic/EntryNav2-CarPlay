@@ -3567,13 +3567,10 @@ TEST_CASE(testCarPlayDaemonEndToEndIntegration) {
     CHECK(daemon.isNightMode());
     CHECK(phone.event_commands.size() > cmds_before_dn);
 
-    // Issue #58: the car is asked for its gear only while the log is kept.
-    pumpFor(daemon, phone, 300);
-    CHECK_EQ(std::string(), vehicleCalls(hal));
+    // Issue #58: the car is asked for its gear, also while no log is kept.
     const std::string asked = "reg 228.op1 22c.op1 ";
     const int64_t ask_dl = plat::monotonicMillis() + 3000;
     while (plat::monotonicMillis() < ask_dl && vehicleCalls(hal) != asked) {
-        daemon.inputBridge()->setKeyLog(true);  // the 5 s log check turns it off: no kept log here
         pumpFor(daemon, phone, 20);
     }
     CHECK_EQ(asked, vehicleCalls(hal));
@@ -3584,7 +3581,6 @@ TEST_CASE(testCarPlayDaemonEndToEndIntegration) {
         CHECK(pumpUntilShown(daemon, phone, false));
         CHECK_EQ(0, plat::readServiceStateFile(state_file.c_str(), ctrl_name).overlay);
         carGear(hal, kGearFkts[1 - i], 1U);  // the other one disagrees
-        daemon.inputBridge()->setKeyLog(false);  // must not leave CarPlay hidden
         pumpFor(daemon, phone, 600);
         CHECK(!daemon.isPictureShown());
         // Reverse is left: BMW still shows the camera for a moment.

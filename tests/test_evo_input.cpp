@@ -4125,7 +4125,7 @@ plat::EvoKnobConfig fakeKnobConfig() {
 
 }  // namespace
 
-// Issue #54: without "Keep logs" exactly the usual Gets are sent. Turned on later, the touch
+// Issue #54: without "Keep logs" only the usual Gets and the gear's are sent. Turned on later, the touch
 // functions are asked for once, and once more on a new connection.
 TEST_CASE(knobAsksTouchFunctionsOnlyWhileLogIsKept) {
     FakeVmostServer fake;
@@ -4140,20 +4140,20 @@ TEST_CASE(knobAsksTouchFunctionsOnlyWhileLogIsKept) {
     bridge.attach(&knob, NULL);
 
     REQUIRE(knob.start(fakeKnobConfig(), NULL, NULL));
-    waitFakeGets(fake, 16U);
+    waitFakeGets(fake, 18U);
     sleepMs(350);  // more than three turns of the reader
-    CHECK_EQ(std::string(kUsualGets), sentGets(fake));
+    CHECK_EQ(std::string(kUsualGets) + kGearGets, sentGets(fake));
 
     // The way the daemon turns it on.
     bridge.setKeyLog(true);
     waitFakeGets(fake, kKeptGets);
     sleepMs(350);
-    CHECK_EQ(std::string(kUsualGets) + kTouchGets + kGearGets, sentGets(fake));
+    CHECK_EQ(std::string(kUsualGets) + kGearGets + kTouchGets, sentGets(fake));
     bridge.setKeyLog(false);
     sleepMs(150);
     bridge.setKeyLog(true);
     sleepMs(350);
-    CHECK_EQ(std::string(kUsualGets) + kTouchGets + kGearGets, sentGets(fake));
+    CHECK_EQ(std::string(kUsualGets) + kGearGets + kTouchGets, sentGets(fake));
     knob.stop();
     CHECK_EQ(1, static_cast<int>(std::count(log.lines.begin(), log.lines.end(),
                                             std::string(kTouchAsked))));
@@ -4306,10 +4306,10 @@ TEST_CASE(knobPassesTouchSurfaceOnWithoutKeptLog) {
     knob.setTouchpadCallback(&countGesture, &seen);
     knob.setOwned(true);
     REQUIRE(knob.start(fakeKnobConfig(), NULL, NULL));
-    waitFakeGets(fake, 16U + 10U);
-    CHECK_EQ(std::string(kUsualGets) + kTouchGets, sentGets(fake));
+    waitFakeGets(fake, kKeptGets);
+    CHECK_EQ(std::string(kUsualGets) + kTouchGets + kGearGets, sentGets(fake));
     REQUIRE(fake.inject(0xE5U, 0x01U, 0xC43U, plat::kMostOpStatus, kNoTouch, 11U));
-    waitFakeGets(fake, 16U + 11U);
+    waitFakeGets(fake, kKeptGets + 1U);
     sleepMs(50);
     CHECK_EQ(std::string("0100ff000000bf01\n"), sentTouchSets(fake));
     const uint8_t pan[11] = {0x03U, 0x07U, 0xCFU, 0x08U, 0x03U, 0x02U, 0U, 0U, 0U, 0U, 0x01U};
@@ -4655,14 +4655,16 @@ TEST_CASE(touchpadZoomWaitsForItsDirection) {
     CHECK(!f.dragging());
 }
 
-// Without "Keep logs" not one message more or different goes out, whatever the controller reports.
-TEST_CASE(knobSendsNothingNewWithoutKeptLog) {
+// Without "Keep logs" only the gear is asked for beside the usual, whatever the controller reports.
+// The gear always: a car whose iDrive does not pass it on kept CarPlay over the reversing camera until
+// "Keep logs" was ticked.
+TEST_CASE(knobAsksOnlyForTheGearWithoutKeptLog) {
     FakeVmostServer fake;
     REQUIRE(fake.init());
     g_fake_vmost = &fake;
     plat::EvoKnob knob;
     REQUIRE(knob.start(fakeKnobConfig(), NULL, NULL));
-    waitFakeGets(fake, 16U);
+    waitFakeGets(fake, 18U);
     REQUIRE(fake.inject(0xE5U, 0x01U, 0xC43U, plat::kMostOpStatus, kNoTouch, 11U));
     REQUIRE(fake.inject(0xE5U, 0x01U, 0xC44U, plat::kMostOpStatus, kNoTouch, 13U));
     waitFakeRead(fake);
@@ -4672,25 +4674,7 @@ TEST_CASE(knobSendsNothingNewWithoutKeptLog) {
     knob.setOwned(true);
     sleepMs(250);
     knob.stop();
-    CHECK_EQ(std::string(kUsualGets), sentGets(fake));
-    CHECK_EQ(6U, fake.registered.size());
-    CHECK_EQ(6U, fake.deregistered.size());
-    g_fake_vmost = NULL;
-}
-
-// Without the iDrive menu nobody can switch "Keep logs" on, and CarPlay must still leave the camera free.
-TEST_CASE(knobAsksForTheGearWithoutTheMenu) {
-    FakeVmostServer fake;
-    REQUIRE(fake.init());
-    g_fake_vmost = &fake;
-    plat::EvoKnobConfig cfg = fakeKnobConfig();
-    cfg.follow_gear = true;
-    plat::EvoKnob knob;
-    REQUIRE(knob.start(cfg, NULL, NULL));
-    waitFakeGets(fake, 18U);
-    sleepMs(250);
-    knob.stop();
-    CHECK_EQ(std::string(kUsualGets) + kGearGets, sentGets(fake));  // the gear, and nothing else
+    CHECK_EQ(std::string(kUsualGets) + kGearGets, sentGets(fake));
     CHECK_EQ(7U, fake.registered.size());
     CHECK_EQ(7U, fake.deregistered.size());
     g_fake_vmost = NULL;
