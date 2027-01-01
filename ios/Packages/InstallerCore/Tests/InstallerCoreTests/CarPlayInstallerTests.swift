@@ -84,6 +84,30 @@ struct CarPlayInstallerTests {
         #expect(uploaded == Data([1, 2, 3, 4]))
     }
 
+    // An unknown Bluetooth module rules out wireless CarPlay only (#122).
+    @Test func wirelessOnlyBlockStillInstalls() async throws {
+        let client = FakeSSHClient()
+        await client.setHandler(for: CarPlayCommands.compatCheck) {
+            SSHCommandResult(
+                command: CarPlayCommands.compatCheck,
+                exitCode: 1,
+                stdout: "@ok|tap|ready\n@block|alps|unknown ALPS structure (sizes 15024/480/36) (wireless only)\n"
+            )
+        }
+        let report = try await CarPlayInstaller(client: client).runInstallPipeline(
+            archiveData: Data([1, 2, 3, 4]),
+            confirm: { _ in true },
+            onStepUpdate: { _, _ in },
+            onLog: { _ in }
+        )
+        #expect(!report.isBlocked)
+        #expect(report.warnings.count == 1)
+        #expect(await client.executedCommands.contains(CarPlayCommands.installSafe))
+
+        let broken = CompatParser.parse("@block|alps|x (wireless only)\n@block|tap|no\n")
+        #expect(broken.isBlocked && !broken.isWirelessOnlyBlock)
+    }
+
     @Test func compatBlockAbortsBeforeDryRunAndInstall() async {
         let client = FakeSSHClient()
         await client.setHandler(for: CarPlayCommands.compatCheck) {

@@ -538,6 +538,39 @@ func TestCompat(t *testing.T) {
 	sameSnapshot(t, before, snapshot(t, u))
 }
 
+// An unknown Bluetooth module rules out wireless CarPlay only, so the cable can still be installed (#122).
+func TestWirelessOnlyBlockInstalls(t *testing.T) {
+	t.Parallel()
+	u, c := connect(t)
+	file := pack(t, "1.0.0", nil)
+	alps := "@block|alps|unknown ALPS structure (sizes 15024/480/36) (wireless only)\n"
+	put(t, u, "fake/compat.txt", "@ok|tap|ready\n"+alps)
+	for _, rc := range []string{"139", "2"} { // the check itself broke
+		put(t, u, "fake/compat.rc", rc)
+		if rep, err := c.CheckCompat(t.Context(), file, api.Reporter{}); err != nil || rep.Compatible {
+			t.Errorf("rc %s: %+v %v", rc, rep, err)
+		}
+	}
+	put(t, u, "fake/compat.rc", "1")
+	put(t, u, "fake/compat.txt", alps+"@block|tap|no\n") // a second reason, for the cable too
+	_, err := c.Install(t.Context(), file, "1.0.0", api.Reporter{})
+	wantCode(t, err, api.ErrCompatBlocked)
+	if strings.Contains(err.Error(), "alps") {
+		t.Errorf("the reason names the wireless one: %v", err)
+	}
+	put(t, u, "fake/compat.txt", "@ok|tap|ready\n"+alps)
+	rep, err := c.CheckCompat(t.Context(), file, api.Reporter{})
+	if err != nil || !rep.Compatible || len(rep.Lines) != 2 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	if l := rep.Lines[1]; l.Level != "warn" || !strings.Contains(l.Detail, "USB cable instead of wireless") {
+		t.Errorf("%+v", l)
+	}
+	if _, err := c.Install(t.Context(), file, "1.0.0", api.Reporter{}); err != nil {
+		t.Errorf("install: %v", err)
+	}
+}
+
 func TestNoSpace(t *testing.T) {
 	t.Parallel()
 	u, c := connect(t)

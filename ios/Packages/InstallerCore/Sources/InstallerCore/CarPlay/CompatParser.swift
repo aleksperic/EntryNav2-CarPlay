@@ -16,6 +16,11 @@ public struct CompatReport: Equatable, Sendable {
     public var isBlocked: Bool {
         !blocks.isEmpty
     }
+
+    /// The check said "block", but only for wireless CarPlay: the cable can still be installed.
+    public var isWirelessOnlyBlock: Bool {
+        blocks.isEmpty && warnings.contains { $0.lowercased().contains("@block") }
+    }
 }
 
 public enum CompatParser {
@@ -29,7 +34,13 @@ public enum CompatParser {
             guard !line.isEmpty else { continue }
             let lower = line.lowercased()
             if containsMarker(lower, marker: "@block") {
-                blocks.append(line)
+                // Rules out wireless CarPlay, not the cable. CarPlay up to v0.4.5-beta.4 reports it
+                // as a block on cars with Wi-Fi (#122).
+                if lower.hasSuffix("(wireless only)") {
+                    warnings.append(line)
+                } else {
+                    blocks.append(line)
+                }
             } else if containsMarker(lower, marker: "@warn") {
                 warnings.append(line)
             } else if containsMarker(lower, marker: "@ok") {

@@ -208,23 +208,32 @@ func (c *Client) compat(ctx context.Context, program string) (api.CompatReport, 
 	return parseCompat(res), nil
 }
 
+// wirelessOnly ends the reasons that rule out wireless CarPlay but not the cable. CarPlay up to
+// v0.4.5-beta.4 reports them as "block" on cars with Wi-Fi (#122).
+const wirelessOnly = "(wireless only)"
+
 // parseCompat reads "@level|check|detail" lines. Without any line the check did not run.
 func parseCompat(res answer) api.CompatReport {
-	rep := api.CompatReport{Raw: res.text(), Lines: []api.CompatLine{}, Compatible: res.code == 0}
+	rep := api.CompatReport{Raw: res.text(), Lines: []api.CompatLine{}}
+	blocked, cableOnly := false, false
 	for line := range strings.Lines(res.out) {
 		f := strings.SplitN(strings.TrimSpace(line), "|", 3)
 		if len(f) != 3 || !strings.HasPrefix(f[0], "@") {
 			continue
 		}
 		l := api.CompatLine{Level: f[0][1:], Check: f[1], Detail: f[2]}
-		if l.Level == "block" {
-			rep.Compatible = false
+		if l.Level == "block" && strings.HasSuffix(l.Detail, wirelessOnly) {
+			l.Level = "warn"
+			l.Detail += ". Wireless CarPlay will not work in this car. For the cable, turn on " +
+				`"USB cable instead of wireless" in the CarPlay menu after installing.`
+			cableOnly = true
 		}
+		blocked = blocked || l.Level == "block"
 		rep.Lines = append(rep.Lines, l)
 	}
-	if len(rep.Lines) == 0 {
-		rep.Compatible = false
-	}
+	// 1 is the code for a "block" line, any other one means that the check itself broke.
+	finished := res.code == 0 || res.code == 1 && cableOnly
+	rep.Compatible = finished && !blocked && len(rep.Lines) > 0
 	return rep
 }
 

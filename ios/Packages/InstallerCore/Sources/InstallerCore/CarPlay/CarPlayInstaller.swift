@@ -128,7 +128,8 @@ public struct CarPlayInstaller: Sendable {
             await onStepUpdate(.compatCheck, .failed(summary))
             throw CarPlayInstallerError.compatBlocked(compatReport.blocks)
         }
-        guard compatResult.succeeded else {
+        // 1 is the code for a block line: here that line only rules out wireless CarPlay.
+        guard compatResult.succeeded || (compatResult.exitCode == 1 && compatReport.isWirelessOnlyBlock) else {
             let msg = compatResult.combinedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
             await onStepUpdate(.compatCheck, .failed(msg))
             throw CarPlayInstallerError.stepFailed(step: .compatCheck, exitCode: compatResult.exitCode, summary: msg)

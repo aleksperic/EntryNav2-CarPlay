@@ -31,7 +31,7 @@ Install, configure, and troubleshoot `EntryNav2-CarPlay` directly from your iPho
 3. **Connect:** Enter your head unit root SSH password (optional device-only Keychain save; never synced to iCloud) and tap **Connect**. On first connect, verify and pin the SHA-256 SSH host key fingerprint.
 4. **Guided Install:** Tap **Run Guided Install**:
    - Uploads & unpacks to `/tmp/carplay-stage`
-   - Runs `carplayd --compat` (**aborts automatically on any `@block`**)
+   - Runs `carplayd --compat` (**aborts automatically on any `@block`**, except one marked `(wireless only)`: the cable still works)
    - Runs `install.sh --mode safe --dry-run`
    - Prompts for confirmation, then runs `install.sh --mode safe`
    - Prompts for confirmation, then runs `systemctl reboot` (~3 min reboot required)
