@@ -9,7 +9,8 @@
 //   - Never touches G-series Ethernet KOMBI (checks /proc/net/arp for 160.48.199.98).
 //   - Respects `/var/local/data/CarPlay/kombi-off` opt-out file.
 //   - On cars coded WITH BMW navigation (or unknown coding), never creates fields; verifies all 6
-//     existing field sizes via 0xC04 first.
+//     existing field sizes via 0xC04 first. A cluster that refuses all six as a wrong parameter is asked again
+//     with the field's handle alone (#91).
 //   - On cars coded WITHOUT BMW navigation (coding/NAVIGATION) and with no 0x52 entry in the MOST
 //     registry, creates the 6 cluster guidance fields (or adopts fields left on the cluster by a
 //     previous run), keeps FBlock 52/00 registered while drawing, and releases/deregisters cleanly
@@ -144,6 +145,7 @@ MostHudCall makeHudSwapCall(uint16_t hide_field, uint16_t show_field);
 MostHudCall makeHudTextCall(uint16_t field, const std::string& utf8);
 MostHudCall makeHudEmptyCall(uint16_t field);
 MostHudCall makeHudSizeCall(uint16_t field);
+MostHudCall makeHudBareSizeCall(uint16_t field);
 
 /// The maneuver picture as filled convex polygons, white for the way to take and grey for the other
 /// roads. `roundabout` is used for kKombiDirRoundabout only.
@@ -236,6 +238,7 @@ private:
     void loadNavigationVariant();
     void startLookup(uint32_t now_ms, VmostPort& port);
     void askAllSizes();
+    void askNextBareSize();
     void onSizesComplete(uint32_t now_ms);
     void stopWithReason(const char* why);
     void pauseForTimeouts(const char* why, uint32_t now_ms);
@@ -289,6 +292,8 @@ private:
     MostHudLayout layout_;
     bool sizes_received_[6];
     unsigned sizes_refused_;
+    unsigned sizes_wrong_parameter_;  // of those: the cluster did not like the request itself
+    bool bare_sizes_;                 // asking with the handle alone, one field at a time
     MostHudFieldSize sizes_[6];
     uint32_t phase_since_ms_;
     uint32_t last_tick_ms_;

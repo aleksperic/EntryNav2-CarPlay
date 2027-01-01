@@ -29,6 +29,7 @@ static const uint32_t kPauseRetryMs = 30000U;
 static const uint32_t kOfferRetryMs = 1000U;   // fields may come right after the cluster's offer
 static const unsigned kMaxSizeRetries = 40U;   // per CarPlay session
 static const unsigned kSizeRefusalsLogged = 12U;
+static const uint8_t kMostWrongParameter = 0x05U;  // MOST error code
 // The phone reports "no route" (0) for a moment within a route, and "loading" / "locating" (3, 4) for
 // longer. Hiding and showing the frame again at each of them would bring the navigation page back
 // over the page the driver picked, so the display stays through such a gap.
@@ -518,6 +519,13 @@ MostHudCall makeHudSizeCall(uint16_t field) {
     return MostHudCall(static_cast<uint16_t>(kMostHudSize), d);
 }
 
+/// A 2018 F31 with factory navigation refused the call above and answered this one (#91).
+MostHudCall makeHudBareSizeCall(uint16_t field) {
+    std::vector<uint8_t> d;
+    pushBe16(d, field);
+    return MostHudCall(static_cast<uint16_t>(kMostHudSize), d);
+}
+
 std::vector<MostHudShape> buildKombiArrowShapes(iap2::KombiDirection dir, uint16_t w, uint16_t h,
                                                 const iap2::KombiRoundabout& roundabout) {
     std::vector<MostHudShape> shapes;
@@ -698,6 +706,8 @@ KombiMostHud::KombiMostHud(const KombiMostConfig& cfg)
       registry_has_nav_(false),
       layout_(),
       sizes_refused_(0U),
+      sizes_wrong_parameter_(0U),
+      bare_sizes_(false),
       phase_since_ms_(0U),
       last_tick_ms_(0U),
       last_send_ms_(0U),
@@ -1012,6 +1022,10 @@ void KombiMostHud::onMessage(const VmostMsgView& m) {
                 }
             } else {
                 ++sizes_refused_;
+                if (m.op == kMostOpError && m.data != NULL && m.len == 1U &&
+                    m.data[0] == kMostWrongParameter) {
+                    ++sizes_wrong_parameter_;
+                }
                 if (size_refusals_logged_ < kSizeRefusalsLogged) {
                     ++size_refusals_logged_;
                     CARPLAY_LOG_INFO("kombi", "HUD_Terminal refused a field size: op=0x%x data=[%s]",
@@ -1024,7 +1038,19 @@ void KombiMostHud::onMessage(const VmostMsgView& m) {
                     ++received;
                 }
             }
-            if (received + sizes_refused_ >= 6U) {
+            if (bare_sizes_) {
+                if (received >= 6U || sizes_refused_ > 0U) {
+                    onSizesComplete(last_tick_ms_);
+                } else {
+                    askNextBareSize();
+                }
+            } else if (sizes_wrong_parameter_ >= 6U && !fields_created_ && !mayCreate()) {
+                CARPLAY_LOG_INFO("kombi", "HUD_Terminal: asking for the field sizes by handle alone");
+                bare_sizes_ = true;
+                sizes_refused_ = 0U;
+                phase_since_ms_ = last_tick_ms_;
+                askNextBareSize();
+            } else if (received + sizes_refused_ >= 6U) {
                 onSizesComplete(last_tick_ms_);
             }
             return;
@@ -1153,6 +1179,8 @@ void KombiMostHud::askAllSizes() {
         sizes_[i] = MostHudFieldSize();
     }
     sizes_refused_ = 0U;
+    sizes_wrong_parameter_ = 0U;
+    bare_sizes_ = false;
     const uint16_t ids[6] = {
         layout_.frame, layout_.street, layout_.distance,
         layout_.unit, layout_.pic_a, layout_.pic_b
@@ -1162,6 +1190,20 @@ void KombiMostHud::askAllSizes() {
         calls.push_back(makeHudSizeCall(ids[i]));
     }
     enqueueCalls(calls);
+}
+
+/// The next field without a size; the one after it only follows its answer.
+void KombiMostHud::askNextBareSize() {
+    const uint16_t ids[6] = {
+        layout_.frame, layout_.street, layout_.distance,
+        layout_.unit, layout_.pic_a, layout_.pic_b
+    };
+    for (size_t i = 0U; i < 6U; ++i) {
+        if (!sizes_received_[i]) {
+            send_queue_.push_back(makeHudBareSizeCall(ids[i]));
+            return;
+        }
+    }
 }
 
 void KombiMostHud::onSizesComplete(uint32_t now_ms) {

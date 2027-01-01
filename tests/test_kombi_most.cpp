@@ -692,6 +692,86 @@ TEST_CASE(kombiMostAsksAgainAfterRefusedSizes) {
     CHECK(countSent(port, 0U, plat::kMostHudShow) > 0U);
 }
 
+/// A cluster that refuses the three-byte size call with `code`. By the handle alone it answers up to `known` fields.
+void runBareSizeCluster(plat::KombiMostHud& hud, MockVmostPort& port, uint32_t ms, uint8_t code,
+                        uint8_t known, unsigned& full, unsigned& bare, bool& together) {
+    uint32_t now = 1000U;
+    while (now < 1000U + ms) {
+        now += 25U;
+        const size_t before = port.sent.size();
+        hud.tick(now, port);
+        unsigned bare_now = 0U;
+        for (size_t i = before; i < port.sent.size(); ++i) {
+            const SentVmostMsg sent = port.sent[i];
+            if (sent.fblock == plat::kMostRegistryFblock) {
+                const uint8_t reg[] = {0x01U, 0x01U, 0x82U, 0x00U, 0x01U, 0x00U, 0x52U, 0x00U};
+                plat::VmostMsgView rm;
+                rm.fblock = plat::kMostRegistryFblock;
+                rm.inst = plat::kMostRegistryInst;
+                rm.fkt = plat::kMostRegistryFkt;
+                rm.op = plat::kMostOpStatus;
+                rm.data = reg;
+                rm.len = sizeof(reg);
+                hud.onMessage(rm);
+            } else if (sent.fblock == plat::kMostHudFblock && sent.fkt == plat::kMostHudSize) {
+                const bool by_handle = sent.data.size() == 2U;
+                ++(by_handle ? bare : full);
+                bare_now += by_handle ? 1U : 0U;
+                const bool ok = by_handle && sent.data[1] <= known;
+                plat::VmostMsgView m = hudAnswer(plat::kMostHudSize);
+                const uint8_t sz[6] = {sent.data[0], sent.data[1], 0x00U, 176U, 0x00U, 126U};
+                m.op = ok ? plat::kMostOpResultAck : plat::kMostOpError;
+                m.data = ok ? sz : &code;
+                m.len = ok ? sizeof(sz) : 1U;
+                hud.onMessage(m);
+            } else if (sent.fblock == plat::kMostHudFblock) {
+                hud.onMessage(hudAnswer(sent.fkt));
+            }
+        }
+        together = together || bare_now > 1U;
+    }
+}
+
+// #91: a 2018 F31 with factory navigation refused all six size calls with op 0xF, data 05.
+TEST_CASE(kombiMostAsksForSizesByHandleAlone) {
+    plat::KombiMostHud hud(plainConfig());
+    MockVmostPort port;
+    unsigned full = 0U, bare = 0U;
+    bool together = false;
+    hud.updateGuidance(viewSnapshot(iap2::kKombiDirLeft, "300"));
+    runBareSizeCluster(hud, port, 5000U, 0x05U, 6U, full, bare, together);
+    CHECK_EQ(6U, full);
+    CHECK_EQ(6U, bare);
+    CHECK(!together);
+    CHECK(hud.isShowing());
+    CHECK(countSent(port, 0U, plat::kMostHudShow) > 0U);
+    CHECK_EQ(static_cast<size_t>(0U), countSent(port, 0U, plat::kMostHudCreate));
+}
+
+TEST_CASE(kombiMostStopsAtTheFirstRefusedHandle) {
+    plat::KombiMostHud hud(plainConfig());
+    MockVmostPort port;
+    unsigned full = 0U, bare = 0U;
+    bool together = false;
+    hud.updateGuidance(viewSnapshot(iap2::kKombiDirLeft, "300"));
+    runBareSizeCluster(hud, port, 5000U, 0x05U, 2U, full, bare, together);
+    CHECK_EQ(6U, full);
+    CHECK_EQ(3U, bare);
+    CHECK_EQ(static_cast<size_t>(0U), countSent(port, 0U, plat::kMostHudShow));
+}
+
+TEST_CASE(kombiMostKeepsToTheUsualCallAfterAnotherRefusal) {
+    plat::KombiMostHud hud(plainConfig());
+    MockVmostPort port;
+    unsigned full = 0U, bare = 0U;
+    bool together = false;
+    hud.updateGuidance(viewSnapshot(iap2::kKombiDirLeft, "300"));
+    runBareSizeCluster(hud, port, 5000U, 0x20U, 6U, full, bare, together);
+    CHECK_EQ(6U, full);
+    CHECK_EQ(0U, bare);
+    CHECK_EQ(static_cast<size_t>(0U), countSent(port, 0U, plat::kMostHudShow));
+}
+
 TEST_CASE(kombiMostAsksAgainWhenTheClusterOffersItsDisplay) {
     plat::KombiMostHud hud(plainConfig());
     MockVmostPort port;
