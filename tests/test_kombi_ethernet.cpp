@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -97,6 +98,18 @@ void checkGolden(const char* what, const uint16_t* frames, size_t count, const s
             return;
         }
     }
+}
+
+// The way the car points in a position message, and the way left to the destination in metres; -1: not one.
+int headingIn(const Bytes& b) { return b.size() < 32U || b[8] != 0x11U ? -1 : b[30] * 256 + b[31]; }
+double metresLeftIn(const Bytes& b) {
+    uint64_t bits = 0U;
+    for (size_t i = 22U; i < 30U && i < b.size(); ++i) {
+        bits = bits << 8 | b[i];
+    }
+    double metres = 0.0;
+    memcpy(&metres, &bits, sizeof(metres));
+    return metres;
 }
 
 // Records what the guide sends.
@@ -714,6 +727,197 @@ TEST_CASE(noNavigationIsNeverAsked) {
     CHECK_EQ(0, bmwAsked());
 }
 
+// ---- The compass ----
+
+TEST_CASE(theHeadingGoesIntoEveryPositionMessage) {
+    const kombi::ClusterManeuver m(6, "ELM ST", "300", kombi::kClusterMetres);
+    kombi::RouteGraph plain, turned;
+    turned.setHeading(301);
+    std::vector<Request> a, b;
+    REQUIRE(plain.routeStart(m, a) && turned.routeStart(m, b));
+    REQUIRE(a.size() == b.size());
+    size_t positions = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (headingIn(a[i].body) >= 0) {
+            ++positions;
+            CHECK_EQ(301, headingIn(b[i].body));
+            b[i].body[30] = a[i].body[30];
+            b[i].body[31] = a[i].body[31];
+        }
+        CHECK_EQ(text(a[i]), text(b[i]));  // and nothing else
+    }
+    CHECK_EQ(static_cast<size_t>(4), positions);
+    plain.cancel(a);
+    turned.cancel(b);
+    REQUIRE(a.size() == kCancel && b.size() == kCancel);
+    CHECK_EQ(301, headingIn(b[5].body));
+    turned.setHeading(-1);
+    turned.cancel(b);
+    CHECK_EQ(text(a[5]), text(b[5]));
+}
+
+TEST_CASE(theCompassTurnsWithoutARoute) {
+    FakeKombi k;
+    Place p;
+    Hud h(p.config(), k.port());
+    REQUIRE(h.hud.start());
+    h.hud.updateHeading(-1);
+    h.hud.updateHeading(360);
+    CHECK(settles(k, 0U, 1.0));  // not a heading
+    h.hud.updateHeading(90);
+    REQUIRE(settles(k, 1U));
+    h.hud.updateHeading(92);  // hardly turned
+    CHECK(settles(k, 1U));
+    h.hud.updateHeading(300);
+    REQUIRE(settles(k, 2U));
+    CHECK(!plat::pathExists(p.marker));  // no arrow
+    h.hud.stop();
+    const std::vector<Seen> seen = k.seen();
+    REQUIRE(seen.size() == 2U);  // nothing to cancel
+    CHECK_EQ(0x0009, static_cast<int>(seen[0].method));
+    CHECK_EQ(90, headingIn(seen[0].body));
+    CHECK_EQ(300, headingIn(seen[1].body));
+    CHECK(metresLeftIn(seen[1].body) == 0.0);
+    CHECK_EQ(1, k.connections());
+    CHECK_EQ(static_cast<size_t>(1), loggedTimes("compass"));
+    CHECK(!logged("300"));  // the way the car points stays out of the log
+}
+
+TEST_CASE(theCompassGoesOnDuringARouteAndAfterIt) {
+    FakeKombi k;
+    Place p;
+    Hud h(p.config(), k.port());
+    REQUIRE(h.hud.start());
+    h.hud.updateHeading(90);
+    REQUIRE(settles(k, 1U));
+    h.hud.updateGuidance(turn(iap2::kKombiDirLeft, "ELM ST", "300", "m"));
+    REQUIRE(settles(k, 1U + kWhole));  // it holds the heading already
+    CHECK_EQ(90, headingIn(k.seen()[1U + 4U].body));
+    h.hud.updateHeading(180);
+    REQUIRE(settles(k, 2U + kWhole));
+    CHECK_EQ(180, headingIn(k.seen().back().body));
+    CHECK(metresLeftIn(k.seen().back().body) > 0.0);  // the route's own message: the route stays
+    h.hud.onSessionEnded();
+    REQUIRE(settles(k, 3U + kWhole + kCancel));
+    const std::vector<Seen> seen = k.seen();
+    CHECK_EQ(180, headingIn(seen[1U + kWhole + kCancel].body));  // the cancel's
+    CHECK_EQ(180, headingIn(seen.back().body));
+    CHECK(metresLeftIn(seen.back().body) == 0.0);
+}
+
+// Nobody has made an instance on a car without BMW's navigation: the compass does, and the arrow goes on it too.
+TEST_CASE(theCompassGetsAnInstance) {
+    FakeKombi k;
+    Place p;
+    k.loseInstance();
+    Bytes body;
+    kombi::appendBE32(body, 0x12CU);
+    kombi::appendBE32(body, 0U);
+    k.answerCreate(0, body);
+    Hud h(p.config(), k.port());
+    REQUIRE(h.hud.start());
+    h.hud.updateHeading(90);
+    REQUIRE(settles(k, 3U));
+    std::vector<Seen> seen = k.seen();
+    CHECK_EQ(0x0001, static_cast<int>(seen[1].method));
+    CHECK_EQ(0x12CU, kombi::readBE32(&seen[2].body[0]));
+    CHECK_EQ(90, headingIn(seen[2].body));
+    h.hud.updateGuidance(turn(iap2::kKombiDirLeft, "ELM ST", "300", "m"));
+    REQUIRE(settles(k, 3U + kWhole));
+    CHECK_EQ(0x12CU, kombi::readBE32(&k.seen().back().body[0]));
+    CHECK(logged("97 of 97 requests acknowledged"));
+}
+
+// Between two turns the route goes on without an arrow: the compass does too, on the instance it got before.
+TEST_CASE(theCompassTurnsWhileTheNextTurnIsFar) {
+    FakeKombi k;
+    Place p;
+    k.loseInstance();
+    Bytes body;
+    kombi::appendBE32(body, 0xC8U);
+    k.answerCreate(0, body);
+    Hud h(p.config(), k.port());
+    REQUIRE(h.hud.start());
+    h.hud.updateGuidance(turn(iap2::kKombiDirLeft, "ELM ST", "9", "km"));
+    h.hud.updateHeading(90);
+    REQUIRE(settles(k, 3U));
+    h.hud.updateHeading(180);
+    REQUIRE(settles(k, 4U));
+    CHECK_EQ(180, headingIn(k.seen().back().body));
+}
+
+// What the cluster does not take costs the compass, not the arrows.
+TEST_CASE(aRefusedCompassWaitsForTheNextSession) {
+    FakeKombi k;
+    Place p;
+    k.refuse(1, 0x26);
+    Hud h(p.config(), k.port());
+    REQUIRE(h.hud.start());
+    h.hud.updateHeading(90);
+    REQUIRE(settles(k, 1U));
+    h.hud.updateHeading(180);
+    CHECK(settles(k, 1U));
+    h.hud.updateGuidance(turn(iap2::kKombiDirLeft, "ELM ST", "300", "m"));
+    CHECK(settles(k, 1U + kWhole));
+    h.hud.updateHeading(270);
+    CHECK(settles(k, 1U + kWhole));
+    h.hud.onSessionEnded();
+    REQUIRE(settles(k, 2U + kWhole + kCancel));
+    CHECK_EQ(270, headingIn(k.seen().back().body));
+}
+
+TEST_CASE(aClusterThatFellAsleepIsLeftAlone) {
+    FakeKombi k;
+    Place p;
+    k.hangUpAt(1);
+    k.hangUpAt(2);  // the link tries once more by itself
+    Hud h(p.config(), k.port());
+    REQUIRE(h.hud.start());
+    h.hud.updateHeading(90);
+    REQUIRE(settles(k, 2U));
+    usleep(1500000);
+    CHECK_EQ(static_cast<size_t>(2), k.count());
+    h.hud.updateGuidance(turn(iap2::kKombiDirLeft, "ELM ST", "300", "m"));  // an arrow does not wait for that
+    CHECK(settles(k, 2U + kWhole));
+}
+
+// BMW's navigation turns the compass itself, and an unknown coding may mean that it is there.
+TEST_CASE(noCompassWithBmwNavigation) {
+    static const char* const kCodings[] = {"4\n", ""};
+    for (size_t i = 0; i < 2U; ++i) {
+        FakeKombi k;
+        Place p;
+        put(p.navigation, kCodings[i]);
+        bmwSays(0);
+        plat::KombiEthernetConfig c = p.config();
+        c.handle = 0xC9;
+        Hud h(c, k.port());
+        REQUIRE(h.hud.start());
+        h.hud.updateHeading(90);
+        CHECK(settles(k, 0U, 1.0));
+        h.hud.updateGuidance(turn(iap2::kKombiDirLeft, "ELM ST", "0.4", "mi"));
+        REQUIRE(settles(k, kWhole));
+        checkGolden("route start beside BMW's navigation", kombi_golden::kLeftHandleC9, kWhole, k.seen(), 0U);
+    }
+}
+
+TEST_CASE(theCompassFollowsTheSetting) {
+    FakeKombi k;
+    Place p;
+    put(p.off, "");
+    Hud h(p.config(), k.port());
+    REQUIRE(h.hud.start());
+    h.hud.updateHeading(90);
+    CHECK(settles(k, 0U, 1.0));
+    plat::removeFile(p.off);
+    CHECK(settles(k, 1U));
+    put(p.off, "");
+    usleep(1300000);
+    h.hud.updateHeading(180);
+    usleep(500000);
+    CHECK_EQ(static_cast<size_t>(1), k.count());
+}
+
 // ---- Finding the cluster ----
 
 // No announcement and no such neighbour: nothing goes to the network, and the MOST driver sends exactly what it sends
@@ -1002,8 +1206,16 @@ TEST_CASE(theDaemonFeedsAndStopsTheEthernetCluster) {
         } else {
             usleep(1300000);
         }
+        plat::ControlCommand heading;
+        heading.verb = "heading";
+        heading.arg = 270;
+        daemon.handleControlCommand(heading);
+        if (on) {
+            REQUIRE(settles(k, kWhole + 1U));
+            CHECK_EQ(270, headingIn(k.seen().back().body));
+        }
         daemon.stop();
-        CHECK_EQ(on ? kWhole + kCancel : static_cast<size_t>(0), k.count());
+        CHECK_EQ(on ? kWhole + 1U + kCancel : static_cast<size_t>(0), k.count());
     }
 }
 

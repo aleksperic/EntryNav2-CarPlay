@@ -7,6 +7,8 @@
 
 #include <string.h>
 
+#include <algorithm>
+
 #include "carplay/platform/kombi_graph_template.hpp"
 
 namespace carplay {
@@ -23,6 +25,8 @@ const size_t kLengthAt = 9;      // u32: the body's length after kModelAt
 const size_t kModelAt = 17;      // the model itself
 const size_t kTypeEchoAt = 21;   // maneuver models repeat their type here
 const size_t kBarAt = 22;        // ManeuverDistance: the red bar's percentage
+const size_t kWayLeftAt = 22;    // position: metres to the destination, f64
+const size_t kHeadingAt = 30;    // position: the car's heading in degrees, u16
 const size_t kStateAt = 30;      // guidance state; also 0 in the destination clear
 const size_t kDirectionAt = 33;  // ManeuverDescription
 const size_t kTextFrom = 18;     // where the search for a string's byte-order mark starts
@@ -30,13 +34,14 @@ const size_t kTextFrom = 18;     // where the search for a string's byte-order m
 enum ModelType : uint8_t {
     kTextModel = 3,
     kDescriptionModel = 15,
+    kPositionModel = 17,
     kDistanceModel = 29,
     kStateModel = 33,
 };
 
 // The methods this file looks at, by what they carry in the template.
 const uint16_t kTextMethod = 0x0003;      // text resources
-const uint16_t kRouteMethod = 0x0009;     // destination info, guidance state
+const uint16_t kRouteMethod = 0x0009;     // position and destination, guidance state
 const uint16_t kManeuverMethod = 0x000A;  // maneuver models
 const uint16_t kGuidingMethod = 0x000B;   // guiding model
 
@@ -155,14 +160,23 @@ bool replaceText(Bytes& b, const std::string& text, size_t* after) {
 
 }  // namespace
 
-RouteGraph::RouteGraph(uint32_t handle, int bar) : handle_(handle), bar_(bar) {}
+RouteGraph::RouteGraph(uint32_t handle, int bar) : handle_(handle), bar_(bar), heading_(-1) {}
+
+// What every request built here gets: our handle, and the heading where the car's position goes.
+void RouteGraph::setOwn(Request& r) const {
+    writeBE32(&r.body[kHandleAt], handle_);
+    if (heading_ >= 0 && isModel(r, kRouteMethod, kPositionModel) && r.body.size() >= kHeadingAt + 2) {
+        r.body[kHeadingAt] = static_cast<uint8_t>(heading_ >> 8);
+        r.body[kHeadingAt + 1] = static_cast<uint8_t>(heading_);
+    }
+}
 
 Request RouteGraph::copied(size_t templateIndex) const {
     const tmpl::Frame& t = tmpl::phase_b[templateIndex];
     Request r;
     r.method = t.method;
     r.body.assign(t.body, t.body + t.len);
-    writeBE32(&r.body[kHandleAt], handle_);
+    setOwn(r);
     return r;
 }
 
@@ -277,13 +291,28 @@ bool RouteGraph::distanceUpdate(const std::string& text, int unit, std::vector<R
     return false;
 }
 
+// The template's last position message on the route, or its last one with no way left.
+bool RouteGraph::headingUpdate(bool onRoute, std::vector<Request>& out) const {
+    static const Bytes kNoWayLeft(kHeadingAt - kWayLeftAt, 0);
+    out.clear();
+    for (size_t i = templateCount(kNextManeuver); i-- > 0;) {
+        const Request r = copied(i);
+        if (isModel(r, kRouteMethod, kPositionModel) && r.body.size() >= kHeadingAt + 2 &&
+            onRoute != std::equal(kNoWayLeft.begin(), kNoWayLeft.end(), r.body.begin() + kWayLeftAt)) {
+            out.push_back(r);
+            return true;
+        }
+    }
+    return false;
+}
+
 void RouteGraph::cancel(std::vector<Request>& out) const {
     out.clear();
     for (size_t i = 0; i < tmpl::cancel_count; ++i) {
         Request r;
         r.method = tmpl::cancel[i].method;
         r.body.assign(tmpl::cancel[i].body, tmpl::cancel[i].body + tmpl::cancel[i].len);
-        writeBE32(&r.body[kHandleAt], handle_);
+        setOwn(r);
         out.push_back(r);
     }
 }

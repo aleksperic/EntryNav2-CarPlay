@@ -19,6 +19,10 @@
 //     could cost the driver BMW's own guidance. The instance is never disposed of, as the navigation leaves its own.
 //   - The BMW navigation wins: on a car not known to be without it, nothing is drawn unless it says that it does not
 //     guide (kombi_bmw_guidance.hpp), and once it guides the arrows stop without a cancel.
+//   - The compass: the car's heading goes into the position message, on a route and without one. Only on a car whose
+//     coding says that it has no BMW navigation, which turns the compass itself; there it stands still without this. A
+//     refusal costs the compass alone until the next CarPlay session, a cluster that does not answer gets it again
+//     after a minute.
 //   - Cleared when the guidance stops for 8 s (60 s while the phone loads a route, as KombiMostHud), the CarPlay session
 //     ends, the setting goes off, carplayd stops, or a fatal signal arrives (async-signal-safe cancel, its handlers set
 //     only when the first arrow goes up).
@@ -90,6 +94,8 @@ public:
     // Any thread, never blocks on the cluster: the same events as KombiMostHud gets.
     void updateGuidance(const iap2::RouteGuidanceSnapshot& snap);
     void onSessionEnded();
+    // The way the car points, 0 to 359 degrees clockwise from north; anything else is ignored. Any thread.
+    void updateHeading(int degrees);
 
     // What a fatal-signal handler runs: the emergency cancel when an arrow may be up. Async-signal-safe.
     static void onFatalSignal();
@@ -101,7 +107,8 @@ private:
         kombi::Maneuver next;
         double hold_s;  // how long the arrow stays once guiding is false
         bool session_ended;
-        Input() : guiding(false), next(), hold_s(0.0), session_ended(false) {}
+        int heading;    // negative: not known
+        Input() : guiding(false), next(), hold_s(0.0), session_ended(false), heading(-1) {}
     };
 
     class Output : public kombi::GuideOutput {
@@ -134,6 +141,8 @@ private:
     bool leftToBmw(double now);
     void cancelLeftArrow();
     void afterStep();
+    int headingForCluster(int heading, double now);
+    void turnCompass(int heading, double now);
     void instanceMissing(std::string* why);
     int navigationVariant() const;
     void clearArrow(const char* why);
@@ -176,6 +185,12 @@ private:
     bool new_instance_;       // and one was created: the whole graph goes to it at the next tick
     int bmw_state_;           // as last logged, -2 before
     double bmw_checked_at_;
+    bool no_navigation_;      // the coding says so, as of coding_checked_at_
+    double coding_checked_at_;
+    int heading_shown_;       // negative: the cluster is to get it
+    double compass_retry_at_;
+    bool compass_off_;        // refused in this session
+    bool compass_logged_;
 };
 
 }  // namespace platform

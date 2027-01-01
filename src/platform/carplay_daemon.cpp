@@ -1195,6 +1195,8 @@ void CarPlayDaemon::handleControlCommand(const ControlCommand& cmd) {
         }
     } else if (cmd.verb == "daynight") {
         applyDayNight(cmd.arg);
+    } else if (cmd.verb == "heading") {
+        kombi_eth_.updateHeading(cmd.arg);
     } else if (cmd.verb == "quit") {
         requestStop();
     }

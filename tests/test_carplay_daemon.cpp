@@ -310,8 +310,13 @@ TEST_CASE(testServiceContractAndControlParser) {
     CHECK(cmd.has_arg);
     CHECK_EQ(1, cmd.arg);
 
+    CHECK(plat::parseControlCommand("heading 270", 11, cmd));
+    CHECK_EQ(std::string("heading"), cmd.verb);
+    CHECK_EQ(270, cmd.arg);
+
     // Reject malformed commands
     CHECK(!plat::parseControlCommand("", 0, cmd));
+    CHECK(!plat::parseControlCommand("heading", 7, cmd));
     CHECK(!plat::parseControlCommand("unknown", 7, cmd));
     CHECK(!plat::parseControlCommand("gear", 4, cmd));
     CHECK(!plat::parseControlCommand("show 1", 6, cmd));

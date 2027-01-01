@@ -11,6 +11,8 @@
 //   - ManeuverDistance (0x1D)      the UTF-16BE text at its byte-order mark, the unit byte after its terminator, and
 //                                  the red distance bar's percentage, body[22] (255 hides it)
 //   - TextResource (0x03)          the road name, UTF-16BE at its byte-order mark
+//   - the position message (0x11)  the car's heading, body[30:32], degrees clockwise: the cluster's compass. body[22:30]
+//                                  is the way left to the destination, 0 before a route
 // Body of a model: [0:4] handle, [4:8] model id (type << 24 | index), [8] type, [9:13] length of what follows [17],
 // [13:17] tag, [17:] the model.
 //
@@ -55,6 +57,8 @@ public:
     // The instance the requests built from now on are for.
     void setHandle(uint32_t handle) { handle_ = handle; }
     uint32_t handle() const { return handle_; }
+    // The way the car points, 0 to 359, in every position message built from now on; negative keeps the template's.
+    void setHeading(int degrees) { heading_ = degrees; }
 
     // The route start of that extent, in the factory's order. False: the template doesn't have the layout this code
     // expects (nothing is to be sent).
@@ -68,6 +72,8 @@ public:
     // Maneuver 0's distance alone: the last maneuver-0 ManeuverDistance of the extent's template.
     bool distanceUpdate(const std::string& text, int unit, std::vector<Request>& out,
                         Extent extent = kWholeRoute) const;
+    // The heading alone: the route's position message, or without a route the one the factory sends just before one.
+    bool headingUpdate(bool onRoute, std::vector<Request>& out) const;
     // The factory cancel: guidance state 7, 5, 0, an empty maneuver list, init, the destination cleared.
     void cancel(std::vector<Request>& out) const;
     // When the cancel is refused: its two requests whose byte 30 is 0 (guidance state 0, destination cleared).
@@ -75,10 +81,12 @@ public:
 
 private:
     Request copied(size_t templateIndex) const;
+    void setOwn(Request& r) const;
     bool patch(Request& r, const ClusterManeuver& m) const;
 
     uint32_t handle_;
     int bar_;
+    int heading_;
 };
 
 }  // namespace kombi

@@ -34,6 +34,7 @@
 #include <new>
 #include <string>
 
+#include "carplay/platform/car_heading.hpp"
 #include "carplay/platform/evo_control.hpp"
 #include "carplay/platform/file_util.hpp"
 #include "carplay/platform/hold_machine.hpp"
@@ -217,6 +218,9 @@ unsigned g_update_text = rhmi::kTextUpdate;
 bool g_call_line[2] = {false, false};
 int g_call_state[2] = {-1000, -1000};
 int g_last_gear = kGearUnknown;
+bool g_no_navigation = false;  // by the coding: carplayd turns the cluster's compass
+CarHeading g_car_heading;
+unsigned g_heading_lines = 0U;
 int g_last_pdc = kPdcUnknown;
 int g_last_screen = -1000;
 const int kMediaScreen = 20;     // visibleContext of Media/Radio
@@ -419,6 +423,9 @@ void resetSessionRuntimeState() {
     g_ignition_text[1][0] = '\0';
     g_ignition_lines = 0U;
     g_last_gear = kGearUnknown;
+    g_no_navigation = false;
+    g_car_heading = CarHeading();
+    g_heading_lines = 0U;
     g_last_pdc = kPdcUnknown;
     g_media_retry_posted = false;
     g_last_screen = -1000;
@@ -1737,6 +1744,7 @@ void writeVehicleCodingFiles() {
                                : -1;
         const int nav_var = navigationVariant(nav_block, nav_sz);
         memset(nav_block, 0, sizeof(nav_block));
+        g_no_navigation = nav_var >= 0 && !factoryNavigation(nav_var);
         if (nav_var >= 0) {
             char nav_line[8];
             const int nlen = snprintf(nav_line, sizeof(nav_line), "%d\n", nav_var);
@@ -3428,6 +3436,30 @@ bool onEngineStatus(void*, const BmwBasicStringU16& v) {
     return true;
 }
 
+/// The compass of an Ethernet cluster. The first values are logged as the car gave them: other cars may count them
+/// differently.
+bool onGpsExtended(void*, const BmwBasicStringU16& v) {
+    static const unsigned kMaxLines = 3U;
+    try {
+        char text[256];
+        narrowU16(v, text, sizeof(text));
+        const int degrees = g_car_heading.feed(text, monotonicMillis());
+        if (degrees >= 0) {
+            if (g_heading_lines < kMaxLines) {
+                ++g_heading_lines;
+                appLog("CDS navigation.GPSExtendedInfo: heading %d, speed %d -> %d degrees", g_car_heading.raw(),
+                       cdsIntField(text, "speed", -1), degrees);
+            }
+            char msg[32];
+            snprintf(msg, sizeof(msg), "heading %d", degrees);
+            sendControl(g_control_name, msg);
+        }
+    } catch (...) {
+        appLog("onGpsExtended: caught unexpected exception");
+    }
+    return true;
+}
+
 void subscribeRun(void*) {
     try {
         if (g_run_app == NULL) {
@@ -3444,6 +3476,9 @@ void subscribeRun(void*) {
         addCdsProperty(g_run_app, "driving.mode35up", &onDriveMode1);
         addCdsProperty(g_run_app, "driving.keyPosition", &onKeyPosition);
         addCdsProperty(g_run_app, "engine.status", &onEngineStatus);
+        if (g_no_navigation) {
+            addCdsProperty(g_run_app, "navigation.GPSExtendedInfo", &onGpsExtended);
+        }
     } catch (...) {
         appLog("subscribeRun: caught unexpected exception");
     }

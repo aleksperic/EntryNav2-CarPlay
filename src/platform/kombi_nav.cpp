@@ -16,6 +16,7 @@
 
 #include <vector>
 
+#include "carplay/platform/car_heading.hpp"
 #include "carplay/platform/file_util.hpp"
 #include "carplay/platform/kombi_bmw_guidance.hpp"
 #include "carplay/platform/kombi_most.hpp"
@@ -41,6 +42,7 @@ const int kLinkTries = 5;           // failed sends in a row without ever drawin
 const double kFallbackEveryS = 30.0;
 const double kCancelRetryForS = 60.0;  // the cancel goes on through a link blip, except when stopping
 const double kCancelPauseS = 5.0;
+const double kCompassRetryS = 60.0;    // after a cluster that did not answer: it may be asleep
 const double kGapS = 8.0;       // how long the arrow stays through a gap, as KombiMostHud
 const double kLoadingS = 60.0;  // while the phone loads or locates (route states 3 and 4), as KombiMostHud
 const char kMarkerText[] = "ethernet\n";  // KombiMostHud writes "1"
@@ -138,6 +140,7 @@ kombi::SendOutcome KombiEthernetHud::Output::send(const std::vector<kombi::Reque
 }
 
 bool KombiEthernetHud::Output::cancel(std::string* why) {
+    hud_.heading_shown_ = -1;
     if (hud_.nothing_there_) {
         *why = Guide::nothingToCancel();
         return true;  // the cluster would refuse it, for a minute
@@ -179,7 +182,13 @@ KombiEthernetHud::KombiEthernetHud(const KombiEthernetConfig& config)
       nothing_there_(false),
       new_instance_(false),
       bmw_state_(-2),
-      bmw_checked_at_(-1e9) {
+      bmw_checked_at_(-1e9),
+      no_navigation_(false),
+      coding_checked_at_(-1e9),
+      heading_shown_(-1),
+      compass_retry_at_(-1e9),
+      compass_off_(false),
+      compass_logged_(false) {
     quit_pipe_[0] = quit_pipe_[1] = -1;
     wake_pipe_[0] = wake_pipe_[1] = -1;
 }
@@ -233,9 +242,18 @@ void KombiEthernetHud::updateGuidance(const iap2::RouteGuidanceSnapshot& snap) {
 
 void KombiEthernetHud::onSessionEnded() {
     LockGuard lock(mu_);
+    const int heading = input_.heading;
     input_ = Input();
+    input_.heading = heading;
     input_.session_ended = true;
     wake();
+}
+
+void KombiEthernetHud::updateHeading(int degrees) {
+    if (degrees >= 0 && degrees < 360) {
+        LockGuard lock(mu_);
+        input_.heading = degrees;  // the next tick takes it
+    }
 }
 
 void KombiEthernetHud::onFatalSignal() {
@@ -337,6 +355,8 @@ void KombiEthernetHud::tick(double now) {
         retry_at_ = -1e9;
         link_failures_ = 0;
         fallback_tries_ = 0;
+        compass_off_ = false;
+        compass_retry_at_ = -1e9;
     }
     if (!on) {
         return;
@@ -347,7 +367,10 @@ void KombiEthernetHud::tick(double now) {
     if (!found_ || off_until_next_session_ || now < retry_at_) {
         return;
     }
+    const int heading = headingForCluster(input.heading, now);
+    graph_.setHeading(heading);
     if (!input.guiding && !arrowUp() && !left_arrow_) {
+        turnCompass(heading, now);
         return;
     }
     if (leftToBmw(now)) {
@@ -358,6 +381,9 @@ void KombiEthernetHud::tick(double now) {
     }
     guide_.step(input.guiding ? &input.next : NULL, now, input.hold_s);
     afterStep();
+    if (!off_until_next_session_ && now >= retry_at_) {
+        turnCompass(heading, now);
+    }
 }
 
 // Whether the arrows are switched on: the menu's off file, as for KombiMostHud.
@@ -375,6 +401,7 @@ bool KombiEthernetHud::readSetting(double now) {
         CARPLAY_LOG_INFO("kombi", "Ethernet cluster: switched %s", on ? "on" : "off");
     }
     if (!on) {
+        heading_shown_ = -1;
         clearArrow("switched off");
     } else if (!listening_) {
         if (offers_ == NULL) {
@@ -398,6 +425,8 @@ void KombiEthernetHud::readOffers(double now) {
         guide_.restartOnNewLink();
         link_failures_ = 0;
         retry_at_ = -1e9;
+        heading_shown_ = -1;
+        compass_retry_at_ = -1e9;
         tellMost();
         return;
     }
@@ -556,6 +585,53 @@ void KombiEthernetHud::instanceMissing(std::string* why) {
     *why += "; " + said;
 }
 
+// The heading, or -1 where the compass is BMW's navigation's, or may be.
+int KombiEthernetHud::headingForCluster(int heading, double now) {
+    if (heading >= 0 && now - coding_checked_at_ >= kBmwEveryS) {
+        coding_checked_at_ = now;
+        const int variant = navigationVariant();
+        no_navigation_ = variant >= 0 && !factoryNavigation(variant);
+    }
+    return no_navigation_ ? heading : -1;
+}
+
+void KombiEthernetHud::turnCompass(int heading, double now) {
+    if (heading < 0 || compass_off_ || now < compass_retry_at_ ||
+        (heading_shown_ >= 0 && headingApart(heading, heading_shown_) < CarHeading::kStepDeg)) {
+        return;
+    }
+    std::vector<kombi::Request> requests;
+    std::string why = "unexpected template layout";
+    kombi::SendOutcome outcome = kombi::kRefused;
+    if (graph_.headingUpdate(guide_.showing(), requests)) {
+        outcome = link_.send(requests, &why);
+        if (outcome == kombi::kRefused && link_.handleRefused()) {
+            if (arrowUp()) {
+                compass_retry_at_ = nowS() + kCompassRetryS;  // the arrow's next request sees to it
+                return;
+            }
+            instanceMissing(&why);
+            const bool created = new_instance_;
+            nothing_there_ = new_instance_ = false;  // those are about the arrow
+            if (created) {
+                return;  // the next tick sends it on that one
+            }
+        }
+    }
+    if (outcome == kombi::kSent) {
+        heading_shown_ = heading;
+        if (!compass_logged_) {
+            compass_logged_ = true;
+            CARPLAY_LOG_INFO("kombi", "Ethernet cluster: the compass follows the car");
+        }
+    } else if (outcome == kombi::kRefused) {
+        compass_off_ = true;
+        CARPLAY_LOG_INFO("kombi", "Ethernet cluster: no compass until the next CarPlay session: %s", why.c_str());
+    } else {
+        compass_retry_at_ = nowS() + kCompassRetryS;
+    }
+}
+
 void KombiEthernetHud::clearArrow(const char* why) {
     if (arrowUp()) {
         guide_.clear(why);
@@ -630,6 +706,7 @@ void KombiEthernetHud::requestStop() {}
 void KombiEthernetHud::stop() {}
 void KombiEthernetHud::updateGuidance(const iap2::RouteGuidanceSnapshot&) {}
 void KombiEthernetHud::onSessionEnded() {}
+void KombiEthernetHud::updateHeading(int) {}
 
 }  // namespace platform
 }  // namespace carplay

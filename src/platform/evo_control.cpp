@@ -95,7 +95,7 @@ bool parseControlCommand(const char* data, size_t len, ControlCommand& out) {
     }
     static const char* const kKnown[] = {
         "ping", "show", "hide", "quit", "gear", "await",
-        "pdc", "daynight", "drivemode", "call", "popup"
+        "pdc", "daynight", "drivemode", "call", "popup", "heading"
     };
     bool ok = false;
     for (size_t i = 0; i < sizeof(kKnown) / sizeof(kKnown[0]); ++i) {
@@ -112,7 +112,8 @@ bool parseControlCommand(const char* data, size_t len, ControlCommand& out) {
         strcmp(verb, "pdc") == 0 ||
         strcmp(verb, "daynight") == 0 ||
         strcmp(verb, "call") == 0 ||
-        strcmp(verb, "popup") == 0;
+        strcmp(verb, "popup") == 0 ||
+        strcmp(verb, "heading") == 0;
     if (needs_arg != (n == 2) && strcmp(verb, "drivemode") != 0) {
         return false;
     }
