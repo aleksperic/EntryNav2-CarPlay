@@ -202,6 +202,23 @@ TEST_CASE(safeModeConfigValidAndInvalidParsing) {
     removeTempDir(dir);
 }
 
+// Issue #84: a setting of an older test version stayed in carplay.conf and CarPlay did not start again.
+TEST_CASE(settingsOfTestVersionsAreIgnored) {
+    const std::string dir = makeTempDir("cfg_retired");
+    const std::string path = plat::joinPath(dir, "carplay.conf");
+    const std::string text =
+        "wired=1\ncluster_title=1\nwifi_backend=usb\nwifi_interface=wlan0\nwifi_channel=36\n"
+        "wifi_country=TR\nwifi_dhcp=1\nbt_music_return=1\nvoice_key_idrive=1\nport=7001\n";
+    REQUIRE(plat::writeFileAtomic(path, reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+    plat::DaemonFileConfig cfg;
+    std::string err;
+    CHECK(plat::loadDaemonConfigFile(path, cfg, err));
+    CHECK_EQ(std::string(), err);
+    CHECK(cfg.wired);
+    CHECK_EQ(7001U, static_cast<unsigned>(cfg.control_port));
+    removeTempDir(dir);
+}
+
 TEST_CASE(safeModeKillSwitchCheck) {
     const std::string dir = makeTempDir("killswitch");
     const std::string ks = plat::joinPath(dir, "killswitch");

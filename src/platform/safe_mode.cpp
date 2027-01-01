@@ -11,6 +11,7 @@
 
 #include "carplay/platform/evo_mic.hpp"
 #include "carplay/platform/file_util.hpp"
+#include "carplay/platform/log.hpp"
 #include "carplay/platform/usb_host.hpp"
 
 namespace carplay {
@@ -87,6 +88,19 @@ bool parsePcmList(const std::string& val, std::vector<std::string>& out) {
     return !out.empty() && out.size() <= 8U;
 }
 }  // namespace
+
+/// Settings that only test versions had. An update keeps carplay.conf, so they can still be in it.
+static bool isTestVersionKey(const std::string& key) {
+    static const char* const kKeys[] = {"bt_music_return", "cluster_title", "voice_key_idrive",
+                                        "wifi_backend",    "wifi_channel",  "wifi_country",
+                                        "wifi_dhcp",       "wifi_interface"};
+    for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i) {
+        if (key == kKeys[i]) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool loadDaemonConfigFile(const std::string& path,
                           DaemonFileConfig& out,
@@ -517,6 +531,9 @@ bool loadDaemonConfigFile(const std::string& path,
                 return false;
             }
             out.crash_guard_stable_sec = static_cast<int64_t>(u);
+        } else if (isTestVersionKey(key)) {
+            CARPLAY_LOG_WARN("safe_mode", "%s:%u: '%s' is a setting of a test version, ignored",
+                             path.c_str(), static_cast<unsigned>(lineno), key.c_str());
         } else {
             std::ostringstream err;
             err << path << ":" << lineno << ": unknown config key '" << key << "'";
