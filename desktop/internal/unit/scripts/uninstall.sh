@@ -87,6 +87,8 @@ last_run.txt
 keep_logs
 wireless_dongle
 car_speakers
+car_speakers.refused
+voice_key_off
 role_swap.disabled
 role_swap.reset
 role_swap.trial
