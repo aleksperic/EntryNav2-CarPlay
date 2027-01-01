@@ -1,6 +1,7 @@
 # EntryNav2-CarPlay CI.
 #
 #   host-linux           make test-host on Ubuntu with the current g++ (blocking) and clang++ (advisory).
+#   valgrind             every test binary under Valgrind memcheck, failing on definite/indirect leaks.
 #   armv7-gcc47          builds AND runs every test binary with GCC 4.7.2 for ARMv7 hard-float, the
 #                        compiler generation of the BMW HU_ENTRYNAV2 (eglibc 2.15, libstdc++.so.6.0.17).
 #   no-proprietary-files fails if the tree contains libraries, archives, keys, a sysroot/ or big files.
@@ -59,6 +60,31 @@ jobs:
 
       - name: make test-host
         run: CXX=${{ matrix.compiler }} CC=${{ matrix.cc }} sh scripts/ci/build_and_test.sh host
+
+  valgrind:
+    name: Valgrind memcheck (host, leak check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
+          valgrind --version
+
+      - name: make test-valgrind
+        run: sh scripts/ci/valgrind.sh
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: valgrind-logs
+          path: build/valgrind-logs
+          if-no-files-found: warn
+          retention-days: 14
 
   armv7-gcc47:
     name: ARMv7 hard-float, GCC 4.7.2 (Debian wheezy armhf under QEMU)

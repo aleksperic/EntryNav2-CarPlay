@@ -23,8 +23,11 @@ Any distribution with `g++`, `gcc`, `ar` and GNU `make`:
 ```sh
 make test-host                               # builds build/host/test_* and runs them all
 make test-host CXX=clang++ CC=clang          # optional second compiler
+make test-valgrind                           # builds build/valgrind/test_* with -g and runs them under Valgrind
 sh scripts/ci/build_and_test.sh host         # same, with make -k, logs and a per-binary summary
 ```
+
+`make test-valgrind` (`scripts/ci/valgrind.sh`, needs `valgrind`) runs every test binary under Valgrind memcheck with `--leak-check=full --errors-for-leak-kinds=definite,indirect --fair-sched=yes --error-exitcode=99`: any definite or indirect memory leak, or any other memcheck error, fails the run. It writes `build.log`, `tests.log`, `summary.txt`, `<test>.out` and `<test>.valgrind.log` to `build/valgrind-logs/`. `VALGRIND_TARGETS="test_bigint test_rtsp_message"` restricts the run to named binaries.
 
 `scripts/ci/build_and_test.sh` writes `build.log`, `tests.log`, `summary.txt` and one `<test>.out` per binary to `build/ci-logs-<profile>/`. It builds with `make -k`, so a single run lists every compile error before failing.
 
@@ -35,6 +38,7 @@ sh scripts/ci/build_and_test.sh host         # same, with make -k, logs and a pe
 | Job | What it proves |
 | --- | --- |
 | `host-linux` | `make test-host` with Ubuntu's current `g++` (blocking) and `clang++` (advisory). |
+| `valgrind` | Every test binary runs under Valgrind memcheck; fails on definite/indirect leaks and other memcheck errors (`scripts/ci/valgrind.sh`). |
 | `armv7-gcc47` | The whole code base compiles with **GCC 4.7.2 for ARMv7 hard-float** with `-std=gnu++0x -O2 -march=armv7-a -mfpu=neon -mfloat-abi=hard -Wall -Wextra -Werror`, and **every test binary runs and passes** on ARM. |
 | `no-proprietary-files` | No `*.so`, `*.so.*`, `*.ko`, `*.tar.gz`, keys/certificates, `sysroot/` directory or file over 2 MB is tracked (`scripts/ci/check_repo_content.sh`). |
 
