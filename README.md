@@ -4,9 +4,9 @@
 
 **[▶ Watch the installation video](https://youtu.be/QbVBfGoI7BE)**
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.1/EntryNav2-CarPlay-Installer-1.0.1-windows-amd64.exe)
-[![Download for macOS](https://img.shields.io/badge/Download-macOS-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.1/EntryNav2-CarPlay-Installer-1.0.1-macos-universal.dmg)
-[![Download for Linux](https://img.shields.io/badge/Download-Linux-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.1/EntryNav2-CarPlay-Installer-1.0.1-linux-amd64.AppImage)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.2/EntryNav2-CarPlay-Installer-1.0.2-windows-amd64.exe)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.2/EntryNav2-CarPlay-Installer-1.0.2-macos-universal.dmg)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-2272c4?style=for-the-badge)](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/installer-v1.0.2/EntryNav2-CarPlay-Installer-1.0.2-linux-amd64.AppImage)
 
 <sub>Desktop app that installs CarPlay over an ENET cable. Needs open SSH access. [Read this first](#desktop-app): most of it has not been tested in a car yet.</sub>
 
@@ -133,7 +133,7 @@ The [installation video](https://youtu.be/QbVBfGoI7BE) (6 minutes, English with 
 
 An app for Windows, macOS and Linux that installs, updates and removes CarPlay over the ENET cable, without a terminal. It needs root SSH access that already works.
 
-**[Download Desktop installer 1.0.1](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/installer-v1.0.1)** · [Guide](docs/DESKTOP_INSTALLER.md)
+**[Download Desktop installer 1.0.2](https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/installer-v1.0.2)** · [Guide](docs/DESKTOP_INSTALLER.md)
 
 A first install with the macOS app worked in our F20. Updating and removing with the app, and the Windows and Linux versions, have not been tested in a car yet. The SSH steps below are still the proven way.
 
